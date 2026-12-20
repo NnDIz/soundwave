@@ -522,6 +522,17 @@ function loadTracks() {
                         event.target.result;
 
 
+                    // Если пользователь уже выбрал трек в текущей сессии,
+                    // фоновое обновление библиотеки не должно менять выбор плеера.
+                    if (currentAudio && currentTrack) {
+                        const liveTrack = savedTracks.find(track => track.id === currentTrack.id);
+                        if (liveTrack) {
+                            currentTrack = liveTrack;
+                            updateActiveTrack(liveTrack);
+                            return;
+                        }
+                    }
+
                     if (setting) {
 
                         const lastActiveTrack =
@@ -650,7 +661,10 @@ function playTrack(
             currentAudio.paused
         ) {
 
-            currentAudio.play();
+            currentAudio.play().catch(error => {
+                console.error("SoundWave: браузер не разрешил продолжить воспроизведение:", error);
+                updatePlayerButton();
+            });
 
         }
         else {
@@ -733,10 +747,8 @@ function playTrack(
     // СОЗДАЁМ AUDIO
     // ==========================================
 
-    currentAudio =
-        new Audio(
-            audioSource
-        );
+    const audio = new Audio(audioSource);
+    currentAudio = audio;
 
 
     // ==========================================
@@ -843,13 +855,14 @@ function playTrack(
     // METADATA
     // ==========================================
 
-    currentAudio.addEventListener(
+    audio.addEventListener(
         "loadedmetadata",
         function() {
+            if (currentAudio !== audio) return;
 
             const duration =
                 formatDuration(
-                    currentAudio.duration
+                    audio.duration
                 );
 
 
@@ -858,7 +871,7 @@ function playTrack(
 
 
             playerProgress.max =
-                currentAudio.duration;
+                audio.duration;
 
 
             activeTrackDuration.textContent =
@@ -866,7 +879,7 @@ function playTrack(
 
 
             activeTrackProgress.max =
-                currentAudio.duration;
+                audio.duration;
         }
     );
 
@@ -875,12 +888,13 @@ function playTrack(
     // TIMEUPDATE
     // ==========================================
 
-    currentAudio.addEventListener(
+    audio.addEventListener(
         "timeupdate",
         function() {
+            if (currentAudio !== audio) return;
 
             const currentTime =
-                currentAudio.currentTime;
+                audio.currentTime;
 
 
             playerProgress.value =
@@ -909,9 +923,11 @@ function playTrack(
     // PLAY
     // ==========================================
 
-    currentAudio.addEventListener(
+    audio.addEventListener(
         "play",
-        updatePlayerButton
+        function() {
+            if (currentAudio === audio) updatePlayerButton();
+        }
     );
 
 
@@ -919,7 +935,7 @@ function playTrack(
     // PAUSE
     // ==========================================
 
-    currentAudio.addEventListener(
+    audio.addEventListener(
         "pause",
         updatePlayerButton
     );
@@ -929,9 +945,10 @@ function playTrack(
     // ТРЕК ЗАКОНЧИЛСЯ
     // ==========================================
 
-    currentAudio.addEventListener(
+    audio.addEventListener(
         "ended",
         function() {
+            if (currentAudio !== audio) return;
 
             playerProgress.value =
                 0;
@@ -953,13 +970,20 @@ function playTrack(
             // REPEAT
             // ==================================
 
+            if (currentAudio !== audio) return;
+
             if (isRepeat) {
 
-                currentAudio.currentTime =
+                audio.currentTime =
                     0;
 
 
-                currentAudio.play();
+                audio.play().catch(error => {
+        if (currentAudio === audio) {
+            console.error("SoundWave: ошибка запуска трека:", error);
+            updatePlayerButton();
+        }
+    });
 
                 return;
             }
@@ -980,7 +1004,12 @@ function playTrack(
     // ЗАПУСК
     // ==========================================
 
-    currentAudio.play();
+    audio.play().catch(error => {
+        if (currentAudio === audio) {
+            console.error("SoundWave: ошибка запуска трека:", error);
+            updatePlayerButton();
+        }
+    });
 
     updatePlayerButton();
 }
@@ -1966,22 +1995,18 @@ function attachTrackCardInteractions(card, track) {
     card.setAttribute("role", "button");
     card.setAttribute("tabindex", "0");
     card.setAttribute("aria-label", `${track.title || "Трек"} — ${track.artist || "неизвестный исполнитель"}. Нажмите для воспроизведения, дважды — для редактирования.`);
-    let clickTimer = null;
     let ignoreNextDblClick = false;
     const open = () => {
-        if (clickTimer) clearTimeout(clickTimer);
-        clickTimer = null;
         ignoreNextDblClick = true;
         openTrackCard(track);
     };
+    // Запускаем звук непосредственно в обработчике нажатия.
+    // Отложенный setTimeout теряет user activation в iOS Safari,
+    // из-за чего браузер может отклонить audio.play().
     card.addEventListener("click", event => {
         if (event.target.closest("button,a,input,label")) return;
         if (event.detail >= 2) { open(); return; }
-        if (clickTimer) clearTimeout(clickTimer);
-        clickTimer = setTimeout(() => {
-            clickTimer = null;
-            playTrack(track);
-        }, 260);
+        playTrack(track);
     });
     card.addEventListener("dblclick", event => {
         if (event.target.closest("button,a,input,label")) return;
