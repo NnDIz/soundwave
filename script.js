@@ -2418,6 +2418,86 @@ async function lookupTrackMetadata(parsed) {
     };
 }
 
+// Чтение встроенных ID3-тегов MP3 без внешних библиотек.
+async function readEmbeddedAudioTags(file) {
+    const tags = {};
+    const decodeField = (bytes) => {
+        if (!bytes || !bytes.length) return "";
+        const encoding = bytes[0];
+        const payload = bytes.slice(1);
+        let decoder;
+        try {
+            if (encoding === 1) decoder = new TextDecoder("utf-16");
+            else if (encoding === 2) decoder = new TextDecoder("utf-16be");
+            else if (encoding === 3) decoder = new TextDecoder("utf-8");
+            else decoder = new TextDecoder("windows-1252");
+            return decoder.decode(payload).replace(/\u0000/g, "").trim();
+        } catch (_) {
+            return "";
+        }
+    };
+    const setTag = (frame, value) => {
+        const clean = String(value || "").trim();
+        if (!clean) return;
+        if (frame === "TIT2") tags.title = clean;
+        else if (frame === "TPE1") tags.artist = clean;
+        else if (frame === "TALB") tags.album = clean;
+        else if (frame === "TCON") tags.genre = clean.replace(/^\((\d+)\)$/, "");
+        else if (frame === "TYER" || frame === "TDRC") {
+            const year = clean.match(/(?:19|20)\d{2}/);
+            if (year) tags.year = year[0];
+        }
+    };
+
+    // ID3v2.3 / ID3v2.4
+    try {
+        const head = new Uint8Array(await file.slice(0, Math.min(file.size, 4 * 1024 * 1024)).arrayBuffer());
+        if (head.length >= 10 && head[0] === 73 && head[1] === 68 && head[2] === 51) {
+            const version = head[3];
+            const syncSafe = (offset) => ((head[offset] & 127) << 21) | ((head[offset + 1] & 127) << 14) | ((head[offset + 2] & 127) << 7) | (head[offset + 3] & 127);
+            const tagSize = syncSafe(6);
+            let offset = 10;
+            if ((head[5] & 0x40) && version === 3 && offset + 4 <= head.length) {
+                offset += 4 + ((head[offset] << 24) | (head[offset + 1] << 16) | (head[offset + 2] << 8) | head[offset + 3]);
+            } else if ((head[5] & 0x40) && version === 4) {
+                offset += 4 + syncSafe(offset);
+            }
+            const limit = Math.min(head.length, 10 + tagSize);
+            while (offset + 10 <= limit) {
+                const frame = String.fromCharCode(...head.slice(offset, offset + 4));
+                if (!/^[A-Z0-9]{4}$/.test(frame)) break;
+                const size = version === 4
+                    ? (((head[offset + 4] & 127) << 21) | ((head[offset + 5] & 127) << 14) | ((head[offset + 6] & 127) << 7) | (head[offset + 7] & 127))
+                    : ((head[offset + 4] << 24) | (head[offset + 5] << 16) | (head[offset + 6] << 8) | head[offset + 7]);
+                if (!size || size < 0 || offset + 10 + size > limit) break;
+                if (["TIT2", "TPE1", "TALB", "TCON", "TYER", "TDRC"].includes(frame)) {
+                    setTag(frame, decodeField(head.slice(offset + 10, offset + 10 + size)));
+                }
+                offset += 10 + size;
+            }
+        }
+    } catch (error) {
+        console.warn("Не удалось прочитать ID3v2:", error);
+    }
+
+    // ID3v1 — резерв для старых MP3, если поля не найдены в ID3v2.
+    if (file.size >= 128 && (!tags.title || !tags.artist || !tags.album || !tags.year)) {
+        try {
+            const tail = new Uint8Array(await file.slice(file.size - 128).arrayBuffer());
+            if (String.fromCharCode(...tail.slice(0, 3)) === "TAG") {
+                const decodeLegacy = bytes => new TextDecoder("windows-1252").decode(bytes).replace(/\u0000/g, "").trim();
+                if (!tags.title) tags.title = decodeLegacy(tail.slice(3, 33));
+                if (!tags.artist) tags.artist = decodeLegacy(tail.slice(33, 63));
+                if (!tags.album) tags.album = decodeLegacy(tail.slice(63, 93));
+                if (!tags.year) tags.year = decodeLegacy(tail.slice(93, 97));
+            }
+        } catch (error) {
+            console.warn("Не удалось прочитать ID3v1:", error);
+        }
+    }
+    return tags;
+}
+
 async function prepareTrackMetadata(file, resetFields = true) {
     const token = ++metadataLookupToken;
     const parsed = parseAudioFileName(file.name);
@@ -2429,39 +2509,57 @@ async function prepareTrackMetadata(file, resetFields = true) {
     if (selectedName) selectedName.textContent = file.name;
     if (selectedMeta) selectedMeta.textContent = formatAudioFileSize(file.size) + " · " + (file.type || "аудиофайл");
 
-    if (resetFields) {
-        Object.values(trackFields).forEach(field => { field.value = ""; });
+    if (resetFields) Object.values(trackFields).forEach(field => { field.value = ""; });
+
+    let embedded = {};
+    try {
+        embedded = await readEmbeddedAudioTags(file);
+    } catch (error) {
+        console.warn("Не удалось прочитать встроенные теги:", error);
     }
-    if (!trackFields.title.value.trim()) trackFields.title.value = parsed.title;
-    if (!trackFields.artist.value.trim() && parsed.artist) trackFields.artist.value = parsed.artist;
+    if (token !== metadataLookupToken) return;
+
+    trackFields.title.value = embedded.title || parsed.title || trackFields.title.value;
+    trackFields.artist.value = embedded.artist || parsed.artist || trackFields.artist.value;
+    trackFields.album.value = embedded.album || trackFields.album.value;
+    trackFields.genre.value = embedded.genre || trackFields.genre.value;
+    trackFields.year.value = embedded.year || trackFields.year.value;
 
     if (assistStatus) {
-        assistStatus.textContent = parsed.matched
-            ? "Название и исполнитель извлечены из имени файла. Ищем подтверждение и альбомные данные онлайн…"
-            : "Название извлечено из имени файла. Пробуем найти исполнителя и остальные данные в музыкальном каталоге…";
+        const hasEmbedded = Object.values(embedded).some(Boolean);
+        assistStatus.textContent = hasEmbedded
+            ? "Прочитали встроенные теги аудиофайла. Ищем недостающие данные в онлайн-каталогах…"
+            : (parsed.matched
+                ? "Название и исполнитель извлечены из имени файла. Проверяем данные в онлайн-каталогах…"
+                : "Проверяем встроенные теги и пробуем определить данные по имени файла и онлайн-каталогам…");
     }
     if (lookupButton) lookupButton.disabled = true;
 
     try {
-        const metadata = await lookupTrackMetadata(parsed);
+        const searchTitle = embedded.title || parsed.title || trackFields.title.value;
+        const searchArtist = embedded.artist || parsed.artist || trackFields.artist.value;
+        const metadata = await lookupTrackMetadata({ title: searchTitle, artist: searchArtist });
         if (token !== metadataLookupToken) return;
         if (metadata) {
-            if (resetFields || !trackFields.title.value.trim()) trackFields.title.value = metadata.title;
-            if (resetFields || !trackFields.artist.value.trim()) trackFields.artist.value = metadata.artist;
-            if ((resetFields || !trackFields.album.value.trim()) && metadata.album) trackFields.album.value = metadata.album;
-            if ((resetFields || !trackFields.genre.value.trim()) && metadata.genre) trackFields.genre.value = metadata.genre;
-            if ((resetFields || !trackFields.year.value.trim()) && metadata.year) trackFields.year.value = metadata.year;
+            // Встроенные теги надёжнее догадки по имени файла; каталог дополняет только пустые поля.
+            if (!trackFields.title.value.trim() && metadata.title) trackFields.title.value = metadata.title;
+            if (!trackFields.artist.value.trim() && metadata.artist) trackFields.artist.value = metadata.artist;
+            if (!trackFields.album.value.trim() && metadata.album) trackFields.album.value = metadata.album;
+            if (!trackFields.genre.value.trim() && metadata.genre) trackFields.genre.value = metadata.genre;
+            if (!trackFields.year.value.trim() && metadata.year) trackFields.year.value = metadata.year;
             if (assistStatus) assistStatus.textContent =
-                `Найдена запись в ${metadata.source} (оценка совпадения ${metadata.score}). Проверь данные перед сохранением.`;
+                `Встроенные теги проверены; каталог: ${metadata.source} (совпадение ${metadata.score}). Проверь данные перед сохранением.`;
         } else if (assistStatus) {
-            assistStatus.textContent = parsed.matched
-                ? "Шаблон имени распознан. Точного совпадения в музыкальном каталоге не найдено — данные можно поправить вручную."
-                : "Онлайн-совпадение не найдено. Заполни исполнителя и проверь название вручную.";
+            assistStatus.textContent = Object.values(embedded).some(Boolean)
+                ? "Используем встроенные теги файла. Дополнительное совпадение в каталоге не найдено."
+                : "Совпадение не найдено. Данные взяты из имени файла — проверь и при необходимости заполни вручную.";
         }
     } catch (error) {
-        console.warn("Автопоиск музыкальных метаданных недоступен:", error);
+        console.warn("Онлайн-поиск метаданных недоступен:", error);
         if (token === metadataLookupToken && assistStatus) {
-            assistStatus.textContent = "Онлайн-каталог сейчас недоступен, но это НЕ мешает добавлению трека. Название и исполнитель взяты из имени файла — проверь их и при необходимости заполни вручную.";
+            assistStatus.textContent = Object.values(embedded).some(Boolean)
+                ? "Используем встроенные теги файла. Онлайн-каталог временно недоступен, но это не мешает добавлению."
+                : "Онлайн-каталог временно недоступен. Название взято из имени файла — проверь данные и добавь трек вручную.";
         }
     } finally {
         if (token === metadataLookupToken && lookupButton) lookupButton.disabled = false;
