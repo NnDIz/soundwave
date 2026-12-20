@@ -2457,7 +2457,7 @@ async function prepareTrackMetadata(file, resetFields = true) {
     } catch (error) {
         console.warn("Автопоиск музыкальных метаданных недоступен:", error);
         if (token === metadataLookupToken && assistStatus) {
-            assistStatus.textContent = "Онлайн-каталог временно недоступен. Название и исполнитель взяты из имени файла; остальные поля можно заполнить вручную.";
+            assistStatus.textContent = "Онлайн-каталог сейчас недоступен, но это НЕ мешает добавлению трека. Название и исполнитель взяты из имени файла — проверь их и при необходимости заполни вручную.";
         }
     } finally {
         if (token === metadataLookupToken && lookupButton) lookupButton.disabled = false;
@@ -2601,6 +2601,15 @@ saveTrackButton.addEventListener(
     "click",
     async function() {
 
+        // Онлайн-каталог нужен только для автозаполнения метаданных.
+        // Сохранение трека выполняется локально через IndexedDB и не зависит от сети.
+        if (!db) {
+            const status = document.querySelector("#metadata-assist-status");
+            if (status) status.textContent = "Локальное хранилище ещё не готово. Подожди пару секунд и нажми «Добавить в библиотеку» ещё раз.";
+            saveTrackButton.disabled = false;
+            return;
+        }
+
         const file =
             trackFileInput.files[0];
 
@@ -2741,16 +2750,23 @@ saveTrackButton.addEventListener(
 
             transaction.onerror =
                 function(event) {
-
-                    console.error(
-                        "Ошибка сохранения:",
-                        event.target.error
-                    );
-
-
-                    saveTrackButton.disabled =
-                        false;
+                    const error = event.target.error || transaction.error;
+                    console.error("Ошибка сохранения:", error);
+                    const status = document.querySelector("#metadata-assist-status");
+                    if (status) {
+                        status.textContent = error && error.name === "QuotaExceededError"
+                            ? "В памяти устройства недостаточно места для сохранения этого аудиофайла."
+                            : "Не удалось сохранить трек в локальную библиотеку. Проверь доступ к хранилищу и попробуй ещё раз.";
+                    }
+                    saveTrackButton.disabled = false;
                 };
+
+            transaction.onabort = function() {
+                console.error("Сохранение трека отменено:", transaction.error);
+                const status = document.querySelector("#metadata-assist-status");
+                if (status) status.textContent = "Сохранение было прервано браузером. Попробуй ещё раз.";
+                saveTrackButton.disabled = false;
+            };
 
         }
         catch (error) {
