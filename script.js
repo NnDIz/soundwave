@@ -2519,11 +2519,11 @@ async function prepareTrackMetadata(file, resetFields = true) {
     }
     if (token !== metadataLookupToken) return;
 
-    trackFields.title.value = embedded.title || parsed.title || trackFields.title.value;
-    trackFields.artist.value = embedded.artist || parsed.artist || trackFields.artist.value;
-    trackFields.album.value = embedded.album || trackFields.album.value;
-    trackFields.genre.value = embedded.genre || trackFields.genre.value;
-    trackFields.year.value = embedded.year || trackFields.year.value;
+    if (resetFields || !trackFields.title.value.trim()) trackFields.title.value = embedded.title || parsed.title || trackFields.title.value;
+    if (resetFields || !trackFields.artist.value.trim()) trackFields.artist.value = embedded.artist || parsed.artist || trackFields.artist.value;
+    if (resetFields || !trackFields.album.value.trim()) trackFields.album.value = embedded.album || trackFields.album.value;
+    if (resetFields || !trackFields.genre.value.trim()) trackFields.genre.value = embedded.genre || trackFields.genre.value;
+    if (resetFields || !trackFields.year.value.trim()) trackFields.year.value = embedded.year || trackFields.year.value;
 
     if (assistStatus) {
         const hasEmbedded = Object.values(embedded).some(Boolean);
