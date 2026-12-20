@@ -2347,8 +2347,11 @@ async function lookupTrackMetadata(parsed) {
             const foundTitle = normalize(item.trackName);
             const foundArtist = normalize(item.artistName);
             let score = 0;
+            const combined = normalize([item.artistName, item.trackName].filter(Boolean).join(" "));
             if (foundTitle === wantedTitle) score += 65;
             else if (foundTitle.includes(wantedTitle) || wantedTitle.includes(foundTitle)) score += 40;
+            if (!wantedArtist && combined === wantedTitle) score += 100;
+            else if (!wantedArtist && combined && (combined.includes(wantedTitle) || wantedTitle.includes(combined))) score += 75;
             if (wantedArtist && foundArtist === wantedArtist) score += 35;
             else if (wantedArtist && (foundArtist.includes(wantedArtist) || wantedArtist.includes(foundArtist))) score += 25;
             return { item, score };
@@ -2436,11 +2439,11 @@ async function prepareTrackMetadata(file, resetFields = true) {
         const metadata = await lookupTrackMetadata(parsed);
         if (token !== metadataLookupToken) return;
         if (metadata) {
-            if (!trackFields.title.value.trim()) trackFields.title.value = metadata.title;
-            if (!trackFields.artist.value.trim()) trackFields.artist.value = metadata.artist;
-            if (!trackFields.album.value.trim()) trackFields.album.value = metadata.album;
-            if (!trackFields.genre.value.trim()) trackFields.genre.value = metadata.genre;
-            if (!trackFields.year.value.trim()) trackFields.year.value = metadata.year;
+            if (resetFields || !trackFields.title.value.trim()) trackFields.title.value = metadata.title;
+            if (resetFields || !trackFields.artist.value.trim()) trackFields.artist.value = metadata.artist;
+            if ((resetFields || !trackFields.album.value.trim()) && metadata.album) trackFields.album.value = metadata.album;
+            if ((resetFields || !trackFields.genre.value.trim()) && metadata.genre) trackFields.genre.value = metadata.genre;
+            if ((resetFields || !trackFields.year.value.trim()) && metadata.year) trackFields.year.value = metadata.year;
             if (assistStatus) assistStatus.textContent =
                 `Найдена запись в ${metadata.source} (оценка совпадения ${metadata.score}). Проверь данные перед сохранением.`;
         } else if (assistStatus) {
