@@ -1982,3 +1982,159 @@ input[type="range"] {
         transition-duration: .01ms !important;
     }
 }
+
+/* =========================================================
+   SOUNDWAVE — PURPLE THEME
+   Theme layer: intentionally overrides colors only.
+   Responsive layout rules above remain unchanged.
+   ========================================================= */
+:root {
+    --sw-bg: #0c0715;
+    --sw-panel: #171027;
+    --sw-panel-soft: #211638;
+    --sw-border: rgba(190, 155, 255, .22);
+    --sw-text: #fbf8ff;
+    --sw-muted: #b7a9ce;
+    --sw-accent: #a855f7;
+    --sw-accent-2: #d8b4fe;
+    --sw-shadow: 0 18px 50px rgba(8, 2, 20, .42);
+}
+
+body {
+    background:
+        radial-gradient(ellipse at 12% 0%, rgba(147, 51, 234, .28), transparent 36rem),
+        radial-gradient(ellipse at 92% 18%, rgba(109, 40, 217, .18), transparent 32rem),
+        #0c0715;
+}
+
+header {
+    background: rgba(17, 10, 29, .88);
+}
+
+aside {
+    background: rgba(25, 16, 42, .88);
+}
+
+aside a:hover,
+aside a.active {
+    background: linear-gradient(110deg, rgba(168, 85, 247, .28), rgba(126, 34, 206, .15));
+    border-color: rgba(192, 132, 252, .42);
+}
+
+main > section {
+    background: rgba(23, 15, 39, .82);
+    border-color: rgba(190, 155, 255, .2);
+}
+
+.current-active-track {
+    background: linear-gradient(125deg, rgba(54, 29, 82, .98), rgba(25, 15, 43, .98));
+    border-color: rgba(192, 132, 252, .42);
+}
+
+.active-track-play,
+#add-track-button,
+#save-track-button,
+.track-full-card-play {
+    background: linear-gradient(135deg, #c084fc, #9333ea 58%, #6b21a8);
+    box-shadow: 0 8px 26px rgba(147, 51, 234, .32);
+}
+
+.search-input,
+.artist-controls input,
+.artist-controls select,
+.add-track-form input {
+    background: rgba(15, 8, 27, .92);
+    border-color: rgba(190, 155, 255, .24);
+}
+
+.search-input:focus,
+.artist-controls input:focus,
+.artist-controls select:focus,
+.add-track-form input:focus {
+    border-color: #c084fc;
+    box-shadow: 0 0 0 3px rgba(168, 85, 247, .2);
+}
+
+.track-card,
+.playlist-card,
+.artist-card,
+.my-music-card {
+    background: linear-gradient(150deg, rgba(43, 28, 66, .96), rgba(24, 15, 40, .98));
+    border-color: rgba(190, 155, 255, .18);
+}
+
+.track-card:hover,
+.playlist-card:hover,
+.artist-card:hover,
+.my-music-card:hover {
+    background: #2b1c42;
+    border-color: rgba(192, 132, 252, .55);
+}
+
+.artist-space {
+    background-color: #10091d;
+}
+
+.artist-node {
+    background-color: #321b50;
+    border-color: #a855f7;
+    box-shadow: 0 0 12px rgba(168, 85, 247, .7), 0 0 28px rgba(168, 85, 247, .42);
+}
+
+.artist-node:hover {
+    box-shadow: 0 0 18px #c084fc, 0 0 42px rgba(192, 132, 252, .8);
+}
+
+.artist-modal-content,
+.add-track-form,
+.track-full-card-content {
+    background: #180f29;
+    border-color: rgba(190, 155, 255, .3);
+}
+
+#artist-modal-image {
+    border-color: #c084fc;
+    box-shadow: 0 0 16px rgba(168, 85, 247, .65), 0 0 34px rgba(168, 85, 247, .35);
+}
+
+.artist-modal-track,
+.search-result {
+    background: #211533;
+    border-color: rgba(190, 155, 255, .2);
+}
+
+.artist-modal-track:hover,
+.search-result:hover {
+    background: #2c1b45;
+    border-color: #a855f7;
+}
+
+.bottom-player {
+    background: rgba(19, 11, 32, .97);
+    border-top-color: rgba(190, 155, 255, .28);
+}
+
+#player-shuffle.active,
+#player-repeat.active {
+    color: #d8b4fe;
+    background: rgba(168, 85, 247, .22);
+}
+
+input[type="range"] {
+    accent-color: #c084fc;
+}
+
+:focus-visible {
+    outline-color: #d8b4fe;
+}
+
+@media (max-width: 700px) {
+    aside {
+        background: rgba(20, 12, 34, .97);
+    }
+
+    .bottom-player {
+        background: rgba(19, 11, 32, .98);
+        border-color: rgba(190, 155, 255, .28);
+    }
+}
