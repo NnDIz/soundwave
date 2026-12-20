@@ -202,17 +202,64 @@
 
                     <p id="audio-format-status" class="audio-format-status" role="status" aria-live="polite"></p>
 
-                    <div id="add-track-form" class="add-track-form">
+                    <div id="add-track-form" class="add-track-form" role="dialog" aria-modal="true" aria-labelledby="add-track-title">
+                        <div class="add-track-panel">
+                            <div class="add-track-header">
+                                <div>
+                                    <span class="add-track-eyebrow">SOUNDWAVE LIBRARY</span>
+                                    <h2 id="add-track-title">Добавить музыку</h2>
+                                    <p>Проверь данные и сохрани трек в свою библиотеку.</p>
+                                </div>
+                                <button id="cancel-track-button" class="add-track-close" type="button" aria-label="Закрыть">✕</button>
+                            </div>
 
-                        <h2>Добавить трек</h2>
-                        <input type="text" id="track-title" placeholder="Название трека">
-                        <input type="text" id="track-artist" placeholder="Исполнитель">
-                        <input type="text" id="track-album" placeholder="Альбом">
-                        <input type="text" id="track-genre" placeholder="Жанр">
-                        <input type="number" id="track-year" placeholder="Год">
+                            <div class="selected-audio-card">
+                                <div class="selected-audio-icon">♫</div>
+                                <div class="selected-audio-info">
+                                    <strong id="selected-audio-name">Файл не выбран</strong>
+                                    <span id="selected-audio-meta">Аудиофайл будет добавлен в библиотеку</span>
+                                </div>
+                            </div>
 
-                        <button id="save-track-button">Сохранить</button>
-                        <button id="cancel-track-button">Отмена</button>
+                            <div class="metadata-assist">
+                                <span class="metadata-assist-icon">✦</span>
+                                <div>
+                                    <strong>Умное распознавание</strong>
+                                    <p id="metadata-assist-status">Попробуем определить исполнителя и название по имени файла.</p>
+                                </div>
+                            </div>
+
+                            <div class="add-track-fields">
+                                <label class="add-track-field add-track-field-wide">
+                                    <span>Название трека <i>*</i></span>
+                                    <input type="text" id="track-title" placeholder="Например, Midnight City" autocomplete="off">
+                                </label>
+                                <label class="add-track-field">
+                                    <span>Исполнитель <i>*</i></span>
+                                    <input type="text" id="track-artist" placeholder="Например, M83" autocomplete="off">
+                                </label>
+                                <label class="add-track-field">
+                                    <span>Альбом</span>
+                                    <input type="text" id="track-album" placeholder="Название альбома" autocomplete="off">
+                                </label>
+                                <label class="add-track-field">
+                                    <span>Жанр</span>
+                                    <input type="text" id="track-genre" placeholder="Например, Electronic" autocomplete="off">
+                                </label>
+                                <label class="add-track-field">
+                                    <span>Год выпуска</span>
+                                    <input type="number" id="track-year" placeholder="2024" min="1900" max="2100">
+                                </label>
+                            </div>
+
+                            <div class="add-track-footer">
+                                <span class="add-track-required">* Обязательные поля</span>
+                                <div class="add-track-actions">
+                                    <button id="cancel-track-button-secondary" class="add-track-cancel" type="button">Отмена</button>
+                                    <button id="save-track-button" class="add-track-save" type="button">Добавить в библиотеку <span>→</span></button>
+                                </div>
+                            </div>
+                        </div>
                     </div>
                     <div class="my-music-list">
                         <div class="my-music-card">
