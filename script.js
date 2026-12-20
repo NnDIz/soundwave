@@ -2283,7 +2283,7 @@ function cleanAudioFilePart(value) {
         .replace(/^\s*\d{1,3}\s*[.\-_)]\s*/, "")
         .replace(/^\s*\[\d+\]\s*/, "")
         .replace(/\s*\[(?:official|audio|video|lyrics?|hq|hd|320\s?kbps|\d{4})\]\s*/gi, " ")
-        .replace(/\s*\((?:official(?:\s+(?:music\s+)?video)?|audio|video|lyrics?|hq|hd|\d{4})\)\s*/gi, " ")
+        .replace(/\s*\((?:official(?:\s+(?:music\s+)?(?:video|audio))?|audio|video|lyrics?|hq|hd|\d{4})\)\s*/gi, " ")
         .replace(/\s{2,}/g, " ")
         .replace(/^[\s.-]+|[\s.-]+$/g, "")
         .trim();
@@ -2292,25 +2292,27 @@ function cleanAudioFilePart(value) {
 function parseAudioFileName(fileName) {
     const base = cleanAudioFilePart(String(fileName || "").replace(/\.[a-z0-9]{1,8}$/i, ""));
     const patterns = [
-        /^(.+?)\s+[-–—]\s+(.+)$/,
-        /^(.+?)\s+by\s+(.+)$/i,
-        /^(.+?)__(.+)$/
+        { regex: /^(.+?)\s+[-–—]\s+(.+)$/, reverse: false },
+        { regex: /^(.+?)\s+by\s+(.+)$/i, reverse: true },
+        { regex: /^(.+?)__(.+)$/, reverse: false }
     ];
 
     for (const pattern of patterns) {
-        const match = base.match(pattern);
+        const match = base.match(pattern.regex);
         if (!match) continue;
-        let artist = cleanAudioFilePart(match[1]);
-        let title = cleanAudioFilePart(match[2]);
-        if (/\s+by\s+/i.test(pattern.source)) [title, artist] = [artist, title];
+        const artist = cleanAudioFilePart(pattern.reverse ? match[2] : match[1]);
+        const title = cleanAudioFilePart(pattern.reverse ? match[1] : match[2]);
         if (artist && title) return { artist, title, matched: true };
     }
 
     const underscoreParts = base.split(/_+/).map(cleanAudioFilePart).filter(Boolean);
-    if (underscoreParts.length >= 2) {
-        return { artist: underscoreParts[0], title: underscoreParts.slice(1).join(" — "), matched: true };
+    if (underscoreParts.length === 2) {
+        return { artist: underscoreParts[0], title: underscoreParts[1], matched: true };
     }
-    return { artist: "", title: base, matched: false };
+
+    // Не угадываем границу исполнителя и названия в неоднозначном имени.
+    // Лучше оставить полное название и дать онлайн-поиску шанс найти запись.
+    return { artist: "", title: base.replace(/_+/g, " "), matched: false };
 }
 
 function formatAudioFileSize(bytes) {
