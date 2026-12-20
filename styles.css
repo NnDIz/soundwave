@@ -807,13 +807,15 @@ body.track-form-open {
     width: 90px;
 }
 
-body.track-form-open > *:not(#add-track-form) {
-    pointer-events: none !important;
-    user-select: none !important;
-}
-
+/* Блокируем прокрутку фона, но не отключаем клики по содержимому модального окна. */
 body.track-form-open {
     overflow: hidden !important;
+}
+
+/* На телефоне нижний плеер скрывается на время добавления трека. */
+body.track-form-open .bottom-player {
+    visibility: hidden !important;
+    pointer-events: none !important;
 }
 
 .track-full-card {
