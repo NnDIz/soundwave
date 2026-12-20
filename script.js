@@ -2135,43 +2135,116 @@ function openTrackCard(track) {
         replacementAudio=event.target.files?.[0] || null;
         if(replacementAudio) status.textContent="Выбран новый аудиофайл: "+replacementAudio.name+". Он заменится после сохранения.";
     });
-    card.querySelector(".track-editor-save").addEventListener("click",async event=>{
-        const button=event.currentTarget;
-        const title=card.querySelector('[name="title"]').value.trim();
-        const artist=card.querySelector('[name="artist"]').value.trim();
-        const yearValue=card.querySelector('[name="year"]').value.trim();
-        if(!title||!artist){status.textContent="Название и исполнитель обязательны.";return;}
-        if(yearValue&&(!(yearValue.length === 4 && [...yearValue].every(character => character >= "0" && character <= "9"))||Number(yearValue)<1900||Number(yearValue)>2100)){status.textContent="Укажи корректный год от 1900 до 2100.";return;}
-        button.disabled=true; status.textContent="Сохраняем изменения…";
+    card.querySelector(".track-editor-save").addEventListener("click", async event => {
+        const button = event.currentTarget;
+        const title = card.querySelector('[name="title"]').value.trim();
+        const artist = card.querySelector('[name="artist"]').value.trim();
+        const yearValue = card.querySelector('[name="year"]').value.trim();
+        if (!title || !artist) {
+            status.textContent = "Название и исполнитель обязательны.";
+            return;
+        }
+        if (yearValue && (!(yearValue.length === 4 && [...yearValue].every(ch => ch >= "0" && ch <= "9")) || Number(yearValue) < 1900 || Number(yearValue) > 2100)) {
+            status.textContent = "Укажи корректный год от 1900 до 2100.";
+            return;
+        }
+        if (!db) {
+            status.textContent = "Локальная библиотека ещё не готова. Перезагрузи страницу и попробуй снова.";
+            return;
+        }
+
+        button.disabled = true;
+        status.textContent = "Сохраняем изменения…";
         try {
-            const updated={...track,title,artist,album:card.querySelector('[name="album"]').value.trim(),genre:card.querySelector('[name="genre"]').value.trim(),year:yearValue?Number(yearValue):"",cover:editedCover};
-            if(replacementAudio){
-                let playable=replacementAudio,seconds;
-                try{seconds=await getAudioDuration(replacementAudio);}
-                catch(_){playable=await convertAudioToMp3(replacementAudio);seconds=await getAudioDuration(playable);}
-                updated.audio=playable; updated.duration=formatDuration(seconds);
-                updated.originalFileName=replacementAudio.name;
-                updated.audioFormat=playable.type||replacementAudio.type||"audio/unknown";
+            let audioReplacement = null;
+            let durationReplacement = null;
+            if (replacementAudio) {
+                audioReplacement = replacementAudio;
+                try {
+                    durationReplacement = await getAudioDuration(replacementAudio);
+                } catch (_) {
+                    audioReplacement = await convertAudioToMp3(replacementAudio);
+                    durationReplacement = await getAudioDuration(audioReplacement);
+                }
             }
-            await new Promise((resolve,reject)=>{
-                const tx=db.transaction("tracks","readwrite");
-                tx.objectStore("tracks").put(updated);
-                tx.oncomplete=resolve; tx.onerror=()=>reject(tx.error||new Error("Ошибка базы данных."));
-                tx.onabort=()=>reject(tx.error||new Error("Сохранение отменено."));
+
+            // Сначала читаем актуальную запись из IndexedDB и обновляем её.
+            // Это гарантирует, что аудиоблоб не потеряется при изменении только обложки.
+            const savedTrack = await new Promise((resolve, reject) => {
+                let result = null;
+                let request;
+                let transaction;
+                try {
+                    transaction = db.transaction("tracks", "readwrite");
+                    const store = transaction.objectStore("tracks");
+                    request = store.get(track.id);
+                    request.onsuccess = () => {
+                        const existing = request.result;
+                        if (!existing) {
+                            try { transaction.abort(); } catch (_) {}
+                            reject(new Error("Трек не найден в локальной базе. Обнови библиотеку и попробуй снова."));
+                            return;
+                        }
+                        result = {
+                            ...existing,
+                            title,
+                            artist,
+                            album: card.querySelector('[name="album"]').value.trim(),
+                            genre: card.querySelector('[name="genre"]').value.trim(),
+                            year: yearValue ? Number(yearValue) : "",
+                            cover: editedCover
+                        };
+                        if (audioReplacement) {
+                            result.audio = audioReplacement;
+                            result.duration = formatDuration(durationReplacement);
+                            result.originalFileName = replacementAudio.name;
+                            result.audioFormat = audioReplacement.type || replacementAudio.type || "audio/unknown";
+                        }
+                        store.put(result);
+                    };
+                    request.onerror = () => {
+                        try { transaction.abort(); } catch (_) {}
+                        reject(request.error || new Error("Не удалось прочитать запись трека."));
+                    };
+                    transaction.oncomplete = () => resolve(result);
+                    transaction.onerror = () => reject(transaction.error || request?.error || new Error("Ошибка транзакции IndexedDB."));
+                    transaction.onabort = () => reject(transaction.error || request?.error || new Error("Браузер отменил сохранение. Возможно, закончилось место в хранилище."));
+                } catch (error) {
+                    reject(error);
+                }
             });
-            if(currentTrack?.id===updated.id){
-                if(replacementAudio&&currentAudio){currentAudio.pause();currentAudio=null;if(currentAudioUrl)URL.revokeObjectURL(currentAudioUrl);currentAudioUrl=null;}
-                currentTrack=updated; updateActiveTrack(updated);
-                playerCover.src=updated.cover; playerTitle.textContent=updated.title; playerArtist.textContent=updated.artist;
-                if(replacementAudio)updatePlayerButton();
+
+            if (!savedTrack) throw new Error("База не вернула сохранённую запись.");
+            if (currentTrack?.id === savedTrack.id) {
+                // Не трогаем работающий HTMLAudioElement при обновлении только обложки/текста.
+                currentTrack = savedTrack;
+                updateActiveTrack(savedTrack);
+                playerCover.src = savedTrack.cover || "empty-photo-artist.png";
+                playerTitle.textContent = savedTrack.title;
+                playerArtist.textContent = savedTrack.artist;
+                if (audioReplacement && currentAudio) {
+                    currentAudio.pause();
+                    currentAudio = null;
+                    if (currentAudioUrl) URL.revokeObjectURL(currentAudioUrl);
+                    currentAudioUrl = null;
+                    updatePlayerButton();
+                }
             }
-            status.textContent="Изменения сохранены.";
-            loadTracks(); loadArtists();
-            setTimeout(()=>{if(card.isConnected)close();},650);
-        }catch(error){
-            console.error("Ошибка сохранения редактора:",error);
-            status.textContent=error?.name==="QuotaExceededError"?"Недостаточно места в памяти устройства.":(error.message||"Не удалось сохранить изменения.");
-            button.disabled=false;
+
+            status.textContent = "Изменения сохранены.";
+            loadTracks();
+            loadArtists();
+            setTimeout(() => { if (card.isConnected) close(); }, 650);
+        } catch (error) {
+            console.error("Ошибка сохранения редактора трека:", error, {
+                name: error?.name,
+                message: error?.message,
+                trackId: track?.id
+            });
+            status.textContent = error?.name === "QuotaExceededError"
+                ? "Не хватает места в памяти Safari. Уменьши обложку или освободи место."
+                : (error?.message || "Не удалось сохранить изменения в библиотеке.");
+            button.disabled = false;
         }
     });
     card.querySelector(".track-editor-delete").addEventListener("click",async()=>{
