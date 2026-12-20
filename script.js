@@ -1112,28 +1112,52 @@ function updatePlayerButton() {
 // PLAY / PAUSE — НИЖНИЙ ПЛЕЕР
 // ==================================================
 
-playerPlay.addEventListener(
-    "click",
-    function() {
-
-        if (!currentAudio) {
-            return;
-        }
-
-
-        if (
-            currentAudio.paused
-        ) {
-
-            currentAudio.play();
-
-        }
-        else {
-
+// ЕДИНАЯ ЛОГИКА PLAY / PAUSE ДЛЯ ВСЕХ КНОПОК
+async function togglePlayback() {
+    if (currentAudio) {
+        if (currentAudio.paused) {
+            currentAudio.play().catch(error => {
+                console.error("Не удалось продолжить воспроизведение:", error);
+            });
+        } else {
             currentAudio.pause();
         }
+        return;
     }
-);
+
+    // После перезагрузки currentTrack может быть восстановлен,
+    // но объект Audio ещё не создан. Создаём его заново.
+    if (currentTrack && currentTrack.audio) {
+        playTrack(currentTrack);
+        return;
+    }
+
+    // Если пользователь нажал Play до завершения восстановления
+    // последнего трека, запускаем самый недавно добавленный трек.
+    if (!db) return;
+
+    try {
+        const tracks = await new Promise((resolve, reject) => {
+            const request = db.transaction("tracks", "readonly")
+                .objectStore("tracks")
+                .getAll();
+            request.onsuccess = () => resolve(request.result || []);
+            request.onerror = () => reject(request.error);
+        });
+
+        const firstPlayableTrack = [...tracks].reverse()
+            .find(track => track && track.audio);
+
+        if (firstPlayableTrack) {
+            playTrack(firstPlayableTrack);
+        }
+    } catch (error) {
+        console.error("Не удалось загрузить трек для воспроизведения:", error);
+    }
+}
+
+
+playerPlay.addEventListener("click", togglePlayback);
 
 
 // ==================================================
@@ -1551,31 +1575,10 @@ playerRepeat.addEventListener(
 // PLAY / PAUSE — АКТИВНЫЙ ТРЕК
 // ==================================================
 
-activeTrackPlay.addEventListener(
-    "click",
-    function(event) {
-
-        event.stopPropagation();
-
-
-        if (!currentAudio) {
-            return;
-        }
-
-
-        if (
-            currentAudio.paused
-        ) {
-
-            currentAudio.play();
-
-        }
-        else {
-
-            currentAudio.pause();
-        }
-    }
-);
+activeTrackPlay.addEventListener("click", function(event) {
+    event.stopPropagation();
+    togglePlayback();
+});
 
 
 // ==================================================
