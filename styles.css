@@ -2138,3 +2138,13 @@ input[type="range"] {
         border-color: rgba(190, 155, 255, .28);
     }
 }
+
+
+/* Audio format conversion status */
+.audio-format-status {
+    min-height: 1.4em;
+    margin: 8px 0 12px;
+    color: #d8b4fe;
+    font-size: 0.9rem;
+    line-height: 1.5;
+}
