@@ -142,15 +142,26 @@
                 </section>
 
                 <section id="artists">
-                    <h2>Исполнители</h2>
+                    <div class="artist-heading">
+                        <div>
+                            <span class="artist-eyebrow">ТВОЯ МУЗЫКАЛЬНАЯ БИБЛИОТЕКА</span>
+                            <h2>Исполнители</h2>
+                            <p id="artist-summary" class="artist-summary">Загружаем библиотеку…</p>
+                        </div>
+                        <div class="artist-map-actions">
+                            <button id="artist-zoom-out" type="button" aria-label="Уменьшить масштаб">−</button>
+                            <button id="artist-zoom-in" type="button" aria-label="Увеличить масштаб">+</button>
+                            <button id="artist-reset" type="button">Сбросить вид</button>
+                        </div>
+                    </div>
                     <div class="artist-controls">
-                        <input type="text" placeholder="Найти исполнителя...">
-
-                        <select id="artist-select">
-                            <option>Все исполнители</option>
+                        <input type="search" id="artist-search" placeholder="Поиск исполнителя…" autocomplete="off">
+                        <select id="artist-select" aria-label="Фильтр по исполнителю">
+                            <option value="all">Все исполнители</option>
                         </select>
                     </div>
-                    <div class="artist-space">
+                    <p class="artist-hint">Перетаскивай пустое пространство, чтобы перемещаться. Колесо мыши меняет масштаб; на телефоне можно двигать карту пальцем.</p>
+                    <div class="artist-space" tabindex="0" aria-label="Карта исполнителей">
                         <div class="artist-world"></div>
                     </div>
                 </section>
@@ -223,10 +234,11 @@
 
                             <div class="metadata-assist">
                                 <span class="metadata-assist-icon">✦</span>
-                                <div>
-                                    <strong>Умное распознавание</strong>
-                                    <p id="metadata-assist-status">Попробуем определить исполнителя и название по имени файла.</p>
+                                <div class="metadata-assist-copy">
+                                    <strong>Автозаполнение метаданных</strong>
+                                    <p id="metadata-assist-status">Определяем название по файлу и ищем совпадение в музыкальном каталоге.</p>
                                 </div>
+                                <button id="metadata-lookup-button" type="button">Повторить поиск</button>
                             </div>
 
                             <div class="add-track-fields">
