@@ -2019,9 +2019,11 @@ function attachTrackCardInteractions(card, track) {
     card.setAttribute("tabindex", "0");
     card.setAttribute("aria-label", `${track.title || "Трек"} — ${track.artist || "неизвестный исполнитель"}. Нажмите для воспроизведения, дважды — для редактирования.`);
     let clickTimer = null;
+    let ignoreNextDblClick = false;
     const open = () => {
         if (clickTimer) clearTimeout(clickTimer);
         clickTimer = null;
+        ignoreNextDblClick = true;
         openTrackCard(track);
     };
     card.addEventListener("click", event => {
@@ -2035,6 +2037,7 @@ function attachTrackCardInteractions(card, track) {
     });
     card.addEventListener("dblclick", event => {
         if (event.target.closest("button,a,input,label")) return;
+        if (ignoreNextDblClick) { ignoreNextDblClick = false; return; }
         open();
     });
     card.addEventListener("keydown", event => {
@@ -2138,7 +2141,7 @@ function openTrackCard(track) {
         const artist=card.querySelector('[name="artist"]').value.trim();
         const yearValue=card.querySelector('[name="year"]').value.trim();
         if(!title||!artist){status.textContent="Название и исполнитель обязательны.";return;}
-        if(yearValue&&(!/^\\d{4}$/.test(yearValue)||Number(yearValue)<1900||Number(yearValue)>2100)){status.textContent="Укажи корректный год от 1900 до 2100.";return;}
+        if(yearValue&&(!(yearValue.length === 4 && [...yearValue].every(character => character >= "0" && character <= "9"))||Number(yearValue)<1900||Number(yearValue)>2100)){status.textContent="Укажи корректный год от 1900 до 2100.";return;}
         button.disabled=true; status.textContent="Сохраняем изменения…";
         try {
             const updated={...track,title,artist,album:card.querySelector('[name="album"]').value.trim(),genre:card.querySelector('[name="genre"]').value.trim(),year:yearValue?Number(yearValue):"",cover:editedCover};
