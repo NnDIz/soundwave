@@ -641,60 +641,14 @@ function loadTracks() {
 
 
                 card.innerHTML = `
-                    <div class="my-music-cover">
-                        <img
-                            src="${track.cover || "empty-photo-artist.png"}"
-                            alt="Обложка трека"
-                        >
-                    </div>
-
+                    <div class="my-music-cover"><img src="${track.cover || "empty-photo-artist.png"}" alt="Обложка трека"></div>
                     <div class="my-music-info">
-                        <h3>${track.title}</h3>
-                        <p>${track.artist}</p>
+                        <h3>${escapeTrackText(track.title || "Без названия")}</h3>
+                        <p>${escapeTrackText(track.artist || "Неизвестный исполнитель")}</p>
                         <span>${track.duration || "Неизвестно"}</span>
                     </div>
-
-                    <button class="my-music-play">
-                        ▶
-                    </button>
                 `;
-
-
-                const playButton =
-                    card.querySelector(
-                        ".my-music-play"
-                    );
-
-
-                playButton.addEventListener(
-                    "click",
-                    function() {
-
-                        playTrack(
-                            track
-                        );
-                    }
-                );
-
-
-                card.addEventListener(
-                    "dblclick",
-                    function(event) {
-
-                        if (
-                            event.target.closest(
-                                ".my-music-play"
-                            )
-                        ) {
-                            return;
-                        }
-
-
-                        openTrackCard(
-                            track
-                        );
-                    }
-                );
+                attachTrackCardInteractions(card, track);
 
 
                 list.appendChild(
@@ -2051,145 +2005,192 @@ document.addEventListener("keydown", event => {
 // ПОЛНАЯ КАРТОЧКА ТРЕКА
 // ==================================================
 
-function openTrackCard(
-    track
-) {
+let trackCardClickTimer = null;
 
-    const existingCard =
-        document.querySelector(
-            ".track-full-card"
-        );
-
-
-    if (existingCard) {
-
-        existingCard.remove();
-    }
-
-
-    const card =
-        document.createElement(
-            "div"
-        );
-
-
-    card.className =
-        "track-full-card";
-
-
-    card.innerHTML = `
-        <div class="track-full-card-content">
-
-            <button class="track-full-card-close">
-                ×
-            </button>
-
-            <img
-                class="track-full-card-cover"
-                src="${track.cover || "empty-photo-artist.png"}"
-                alt="${track.title}"
-            >
-
-            <div class="track-full-card-info">
-
-                <h2>${track.title}</h2>
-
-                <p class="track-full-card-artist">
-                    ${track.artist}
-                </p>
-
-                <button class="track-full-card-play">
-                    ▶ Воспроизвести
-                </button>
-
-                <div class="track-full-card-details">
-
-                    <div>
-                        <span>Альбом</span>
-                        <strong>
-                            ${track.album || "Не указан"}
-                        </strong>
-                    </div>
-
-                    <div>
-                        <span>Жанр</span>
-                        <strong>
-                            ${track.genre || "Не указан"}
-                        </strong>
-                    </div>
-
-                    <div>
-                        <span>Год</span>
-                        <strong>
-                            ${track.year || "Не указан"}
-                        </strong>
-                    </div>
-
-                    <div>
-                        <span>Длительность</span>
-                        <strong>
-                            ${track.duration || "Неизвестно"}
-                        </strong>
-                    </div>
-
-                </div>
-
-            </div>
-
-        </div>
-    `;
-
-
-    document.body.appendChild(
-        card
-    );
-
-
-    card
-        .querySelector(
-            ".track-full-card-close"
-        )
-        .addEventListener(
-            "click",
-            function() {
-
-                card.remove();
-            }
-        );
-
-
-    card
-        .querySelector(
-            ".track-full-card-play"
-        )
-        .addEventListener(
-            "click",
-            function() {
-
-                playTrack(
-                    track
-                );
-            }
-        );
-
-
-    card.addEventListener(
-        "click",
-        function(event) {
-
-            if (
-                event.target ===
-                card
-            ) {
-
-                card.remove();
-            }
-        }
-    );
+function escapeTrackText(value) {
+    return String(value ?? "").replace(/[&<>"']/g, character => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+    }[character]));
 }
 
+function attachTrackCardInteractions(card, track) {
+    card.classList.add("track-card-interactive");
+    card.setAttribute("role", "button");
+    card.setAttribute("tabindex", "0");
+    card.setAttribute("aria-label", `${track.title || "Трек"} — ${track.artist || "неизвестный исполнитель"}. Нажмите для воспроизведения, дважды — для редактирования.`);
+    let clickTimer = null;
+    const open = () => {
+        if (clickTimer) clearTimeout(clickTimer);
+        clickTimer = null;
+        openTrackCard(track);
+    };
+    card.addEventListener("click", event => {
+        if (event.target.closest("button,a,input,label")) return;
+        if (event.detail >= 2) { open(); return; }
+        if (clickTimer) clearTimeout(clickTimer);
+        clickTimer = setTimeout(() => {
+            clickTimer = null;
+            playTrack(track);
+        }, 260);
+    });
+    card.addEventListener("dblclick", event => {
+        if (event.target.closest("button,a,input,label")) return;
+        open();
+    });
+    card.addEventListener("keydown", event => {
+        if (event.target !== card) return;
+        if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            playTrack(track);
+        } else if (event.key === "F2") {
+            event.preventDefault();
+            openTrackCard(track);
+        }
+    });
+}
 
-// ==================================================
+function readImageAsOptimizedDataUrl(file) {
+    return new Promise((resolve, reject) => {
+        if (!file || !file.type.startsWith("image/")) {
+            reject(new Error("Выбери файл изображения."));
+            return;
+        }
+        const reader = new FileReader();
+        reader.onerror = () => reject(new Error("Не удалось прочитать изображение."));
+        reader.onload = () => {
+            const image = new Image();
+            image.onerror = () => reject(new Error("Изображение повреждено или не поддерживается."));
+            image.onload = () => {
+                const scale = Math.min(1, 1200 / Math.max(image.naturalWidth, image.naturalHeight));
+                const canvas = document.createElement("canvas");
+                canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+                canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+                const context = canvas.getContext("2d");
+                if (!context) { reject(new Error("Не удалось обработать изображение.")); return; }
+                context.drawImage(image, 0, 0, canvas.width, canvas.height);
+                resolve(canvas.toDataURL("image/jpeg", 0.86));
+            };
+            image.src = reader.result;
+        };
+        reader.readAsDataURL(file);
+    });
+}
+
+function openTrackCard(track) {
+    document.querySelector(".track-full-card")?.remove();
+    const card = document.createElement("div");
+    card.className = "track-full-card";
+    card.innerHTML = `
+      <div class="track-full-card-content track-editor-content">
+        <button class="track-full-card-close" type="button" aria-label="Закрыть">×</button>
+        <div class="track-editor-cover-column">
+          <img class="track-full-card-cover" src="${track.cover || "empty-photo-artist.png"}" alt="Обложка трека">
+          <label class="track-editor-upload-cover">Изменить обложку<input class="track-editor-cover-input" type="file" accept="image/*" hidden></label>
+          <button class="track-editor-reset-cover" type="button">Убрать обложку</button>
+        </div>
+        <div class="track-full-card-info track-editor-fields">
+          <span class="track-editor-eyebrow">SOUNDWAVE · РЕДАКТОР ТРЕКА</span>
+          <h2 class="track-editor-heading">Информация о треке</h2>
+          <label>Название<input name="title" maxlength="180" value="${escapeTrackText(track.title || "")}"></label>
+          <label>Исполнитель<input name="artist" maxlength="180" value="${escapeTrackText(track.artist || "")}"></label>
+          <label>Альбом<input name="album" maxlength="180" value="${escapeTrackText(track.album || "")}"></label>
+          <div class="track-editor-two-fields">
+            <label>Жанр<input name="genre" maxlength="100" value="${escapeTrackText(track.genre || "")}"></label>
+            <label>Год<input name="year" type="number" min="1900" max="2100" value="${escapeTrackText(track.year || "")}"></label>
+          </div>
+          <div class="track-editor-audio">
+            <div><strong>Аудиофайл</strong><span>${escapeTrackText(track.originalFileName || "Локальный аудиофайл")}</span></div>
+            <label class="track-editor-replace-audio">Заменить файл<input class="track-editor-audio-input" type="file" accept="audio/*,.mp3,.wav,.flac,.ogg,.m4a,.aac,.aiff,.opus,.wma,.mp4,.webm" hidden></label>
+          </div>
+          <p class="track-editor-status" role="status" aria-live="polite"></p>
+          <div class="track-editor-actions">
+            <button class="track-full-card-play" type="button">▶ Воспроизвести</button>
+            <button class="track-editor-delete" type="button">Удалить трек</button>
+            <button class="track-editor-save" type="button">Сохранить изменения</button>
+          </div>
+        </div>
+      </div>`;
+    document.body.appendChild(card);
+    const close=()=>card.remove();
+    const status=card.querySelector(".track-editor-status");
+    const cover=card.querySelector(".track-full-card-cover");
+    let editedCover=track.cover || "empty-photo-artist.png";
+    let replacementAudio=null;
+    card.querySelector(".track-full-card-close").addEventListener("click",close);
+    card.addEventListener("click",event=>{if(event.target===card)close();});
+    card.querySelector(".track-full-card-play").addEventListener("click",()=>playTrack(track));
+    card.querySelector(".track-editor-cover-input").addEventListener("change",async event=>{
+        const file=event.target.files?.[0]; if(!file)return;
+        try { editedCover=await readImageAsOptimizedDataUrl(file); cover.src=editedCover; status.textContent="Обложка готова. Сохрани изменения."; }
+        catch(error){status.textContent=error.message || "Не удалось загрузить обложку.";}
+        event.target.value="";
+    });
+    card.querySelector(".track-editor-reset-cover").addEventListener("click",()=>{
+        editedCover="empty-photo-artist.png"; cover.src=editedCover; status.textContent="Будет установлена стандартная обложка.";
+    });
+    card.querySelector(".track-editor-audio-input").addEventListener("change",event=>{
+        replacementAudio=event.target.files?.[0] || null;
+        if(replacementAudio) status.textContent="Выбран новый аудиофайл: "+replacementAudio.name+". Он заменится после сохранения.";
+    });
+    card.querySelector(".track-editor-save").addEventListener("click",async event=>{
+        const button=event.currentTarget;
+        const title=card.querySelector('[name="title"]').value.trim();
+        const artist=card.querySelector('[name="artist"]').value.trim();
+        const yearValue=card.querySelector('[name="year"]').value.trim();
+        if(!title||!artist){status.textContent="Название и исполнитель обязательны.";return;}
+        if(yearValue&&(!/^\\d{4}$/.test(yearValue)||Number(yearValue)<1900||Number(yearValue)>2100)){status.textContent="Укажи корректный год от 1900 до 2100.";return;}
+        button.disabled=true; status.textContent="Сохраняем изменения…";
+        try {
+            const updated={...track,title,artist,album:card.querySelector('[name="album"]').value.trim(),genre:card.querySelector('[name="genre"]').value.trim(),year:yearValue?Number(yearValue):"",cover:editedCover};
+            if(replacementAudio){
+                let playable=replacementAudio,seconds;
+                try{seconds=await getAudioDuration(replacementAudio);}
+                catch(_){playable=await convertAudioToMp3(replacementAudio);seconds=await getAudioDuration(playable);}
+                updated.audio=playable; updated.duration=formatDuration(seconds);
+                updated.originalFileName=replacementAudio.name;
+                updated.audioFormat=playable.type||replacementAudio.type||"audio/unknown";
+            }
+            await new Promise((resolve,reject)=>{
+                const tx=db.transaction("tracks","readwrite");
+                tx.objectStore("tracks").put(updated);
+                tx.oncomplete=resolve; tx.onerror=()=>reject(tx.error||new Error("Ошибка базы данных."));
+                tx.onabort=()=>reject(tx.error||new Error("Сохранение отменено."));
+            });
+            if(currentTrack?.id===updated.id){
+                if(replacementAudio&&currentAudio){currentAudio.pause();currentAudio=null;if(currentAudioUrl)URL.revokeObjectURL(currentAudioUrl);currentAudioUrl=null;}
+                currentTrack=updated; updateActiveTrack(updated);
+                playerCover.src=updated.cover; playerTitle.textContent=updated.title; playerArtist.textContent=updated.artist;
+                if(replacementAudio)updatePlayerButton();
+            }
+            status.textContent="Изменения сохранены.";
+            loadTracks(); loadArtists();
+            setTimeout(()=>{if(card.isConnected)close();},650);
+        }catch(error){
+            console.error("Ошибка сохранения редактора:",error);
+            status.textContent=error?.name==="QuotaExceededError"?"Недостаточно места в памяти устройства.":(error.message||"Не удалось сохранить изменения.");
+            button.disabled=false;
+        }
+    });
+    card.querySelector(".track-editor-delete").addEventListener("click",async()=>{
+        if(!confirm("Удалить «"+(track.title||"этот трек")+"» из библиотеки? Это действие нельзя отменить."))return;
+        try{
+            await new Promise((resolve,reject)=>{
+                const tx=db.transaction("tracks","readwrite");
+                tx.objectStore("tracks").delete(track.id);
+                tx.oncomplete=resolve; tx.onerror=()=>reject(tx.error||new Error("Ошибка удаления."));
+                tx.onabort=()=>reject(tx.error||new Error("Удаление отменено."));
+            });
+            if(currentTrack?.id===track.id){
+                currentAudio?.pause(); currentAudio=null; currentTrack=null;
+                if(currentAudioUrl)URL.revokeObjectURL(currentAudioUrl); currentAudioUrl=null;
+                updateActiveTrack(null); playerCover.src="empty-photo-artist.png";
+                playerTitle.textContent="Трек не выбран"; playerArtist.textContent="—"; updatePlayerButton();
+            }
+            close(); loadTracks(); loadArtists();
+        }catch(error){status.textContent=error.message||"Не удалось удалить трек.";}
+    });
+}
+
 // ДОБАВЛЕНИЕ ТРЕКА
 // ==================================================
 
@@ -2993,15 +2994,7 @@ function renderHomeTracks(
             `;
 
 
-            card.addEventListener(
-                "click",
-                function() {
-
-                    playTrack(
-                        track
-                    );
-                }
-            );
+            attachTrackCardInteractions(card, track);
 
 
             recentList.appendChild(
@@ -3243,15 +3236,7 @@ function renderSearchResults(
             `;
 
 
-            result.addEventListener(
-                "click",
-                function() {
-
-                    playTrack(
-                        track
-                    );
-                }
-            );
+            attachTrackCardInteractions(result, track);
 
 
             searchResults.appendChild(
