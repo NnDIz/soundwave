@@ -2695,6 +2695,76 @@ function cancelAddingTrack() {
 
 
 // ==================================================
+// РАСШИРЕННАЯ ПОДДЕРЖКА АУДИОФОРМАТОВ (FFMPEG)
+// ==================================================
+
+let ffmpegInstance = null;
+let ffmpegLoadPromise = null;
+const audioFormatStatus = document.querySelector('#audio-format-status');
+
+function setAudioFormatStatus(message) {
+    if (audioFormatStatus) audioFormatStatus.textContent = message;
+}
+
+async function blobUrlFromRemoteFile(url, mimeType) {
+    const response = await fetch(url);
+    if (!response.ok) throw new Error('Не удалось загрузить компонент аудиоконвертера.');
+    return URL.createObjectURL(new Blob([await response.arrayBuffer()], { type: mimeType }));
+}
+
+async function getFFmpeg() {
+    if (ffmpegInstance) return ffmpegInstance;
+    if (!ffmpegLoadPromise) {
+        ffmpegLoadPromise = (async function() {
+            setAudioFormatStatus('Загружаем аудиодвижок FFmpeg… При первом запуске это может занять некоторое время.');
+            const module = await import('https://esm.sh/@ffmpeg/ffmpeg@0.12.10');
+            const ffmpeg = new module.FFmpeg();
+            const coreBase = 'https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.6/dist/umd';
+            const coreURL = await blobUrlFromRemoteFile(coreBase + '/ffmpeg-core.js', 'text/javascript');
+            const wasmURL = await blobUrlFromRemoteFile(coreBase + '/ffmpeg-core.wasm', 'application/wasm');
+            try { await ffmpeg.load({ coreURL, wasmURL }); }
+            finally { URL.revokeObjectURL(coreURL); URL.revokeObjectURL(wasmURL); }
+            ffmpegInstance = ffmpeg;
+            return ffmpeg;
+        })().catch(function(error) { ffmpegLoadPromise = null; throw error; });
+    }
+    return ffmpegLoadPromise;
+}
+
+async function convertAudioToMp3(file) {
+    const ffmpeg = await getFFmpeg();
+    const stamp = Date.now();
+    const inputName = 'input_' + stamp + getSafeAudioExtension(file.name);
+    const outputName = 'soundwave_converted_' + stamp + '.mp3';
+    setAudioFormatStatus('Конвертируем файл в совместимый MP3… Не закрывай страницу.');
+    const progressHandler = function(event) {
+        if (typeof event.progress === 'number' && Number.isFinite(event.progress)) {
+            const percent = Math.max(0, Math.min(100, Math.round(event.progress * 100)));
+            setAudioFormatStatus('Конвертация аудио: ' + percent + '%');
+        }
+    };
+    ffmpeg.on('progress', progressHandler);
+    try {
+        await ffmpeg.writeFile(inputName, new Uint8Array(await file.arrayBuffer()));
+        const exitCode = await ffmpeg.exec(['-i', inputName, '-vn', '-map', '0:a:0', '-codec:a', 'libmp3lame', '-q:a', '2', outputName]);
+        if (exitCode !== 0) throw new Error('FFmpeg не смог преобразовать этот аудиофайл.');
+        const output = await ffmpeg.readFile(outputName);
+        if (!output || !output.length) throw new Error('После конвертации получился пустой файл.');
+        setAudioFormatStatus('Файл успешно подготовлен для SoundWave.');
+        return new Blob([output], { type: 'audio/mpeg' });
+    } finally {
+        ffmpeg.off('progress', progressHandler);
+        try { await ffmpeg.deleteFile(inputName); } catch (_) {}
+        try { await ffmpeg.deleteFile(outputName); } catch (_) {}
+    }
+}
+
+function getSafeAudioExtension(fileName) {
+    const match = String(fileName || '').match(/\.[a-z0-9]{1,8}$/i);
+    return match ? match[0].toLowerCase() : '.audio';
+}
+
+// ==================================================
 // СОХРАНЕНИЕ ТРЕКА
 // ==================================================
 
@@ -2730,10 +2800,15 @@ saveTrackButton.addEventListener(
 
         try {
 
-            const seconds =
-                await getAudioDuration(
-                    file
-                );
+            let playableAudio = file;
+            let seconds;
+            try {
+                seconds = await getAudioDuration(file);
+                setAudioFormatStatus('Формат поддерживается браузером. Сохраняем без перекодирования.');
+            } catch (nativeError) {
+                playableAudio = await convertAudioToMp3(file);
+                seconds = await getAudioDuration(playableAudio);
+            }
 
 
             const track = {
@@ -2764,7 +2839,13 @@ saveTrackButton.addEventListener(
                     "empty-photo-artist.png",
 
                 audio:
-                    file
+                    playableAudio,
+
+                originalFileName:
+                    file.name,
+
+                audioFormat:
+                    playableAudio.type || file.type || 'audio/unknown'
             };
 
 
@@ -2852,7 +2933,7 @@ saveTrackButton.addEventListener(
 
 
             alert(
-                "Не удалось определить длительность MP3."
+                "Не удалось прочитать или преобразовать этот аудиофайл. Возможно, формат не поддерживается либо файл повреждён."
             );
 
 
