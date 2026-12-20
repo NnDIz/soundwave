@@ -8,68 +8,119 @@
 // INDEXEDDB
 // ==================================================
 
-let db;
+let db = null;
+let dbReadyPromise = null;
 
-const request =
-    indexedDB.open(
-        "SoundWaveDB",
-        3
-    );
+const SOUNDWAVE_DB_NAME = "SoundWaveDB";
+const SOUNDWAVE_DB_VERSION = 3;
 
-
-request.onupgradeneeded = function(event) {
-
-    db =
-        event.target.result;
-
-
-    if (
-        !db.objectStoreNames.contains("tracks")
-    ) {
-
-        db.createObjectStore(
-            "tracks",
-            {
-                keyPath: "id",
-                autoIncrement: true
-            }
-        );
+function getIndexedDBError(error, fallback = "Неизвестная ошибка IndexedDB.") {
+    if (error instanceof Error) return error;
+    if (error && typeof error === "object") {
+        const name = error.name || error.code || "IndexedDBError";
+        const message = error.message || fallback;
+        const normalized = new Error(message);
+        normalized.name = name;
+        normalized.cause = error;
+        return normalized;
     }
+    const normalized = new Error(fallback);
+    normalized.name = "IndexedDBError";
+    return normalized;
+}
 
-
-    if (
-        !db.objectStoreNames.contains("settings")
-    ) {
-
-        db.createObjectStore(
-            "settings",
-            {
-                keyPath: "key"
+function openSoundWaveDatabase() {
+    return new Promise((resolve, reject) => {
+        let request;
+        try {
+            if (!("indexedDB" in window)) {
+                throw new Error("Этот браузер не поддерживает локальную базу данных IndexedDB.");
             }
-        );
+            request = indexedDB.open(SOUNDWAVE_DB_NAME, SOUNDWAVE_DB_VERSION);
+        } catch (error) {
+            reject(getIndexedDBError(error, "Не удалось открыть локальную библиотеку."));
+            return;
+        }
+
+        request.onupgradeneeded = event => {
+            const database = event.target.result;
+            try {
+                if (!database.objectStoreNames.contains("tracks")) {
+                    database.createObjectStore("tracks", { keyPath: "id", autoIncrement: true });
+                }
+                if (!database.objectStoreNames.contains("settings")) {
+                    database.createObjectStore("settings", { keyPath: "key" });
+                }
+            } catch (error) {
+                console.error("SoundWave: ошибка обновления структуры базы данных:", error);
+                try { event.target.transaction.abort(); } catch (_) {}
+            }
+        };
+
+        request.onblocked = () => {
+            console.warn("SoundWave: обновление базы заблокировано другой открытой вкладкой. Закрой другие вкладки SoundWave.");
+        };
+
+        request.onerror = () => {
+            reject(getIndexedDBError(request.error, "Не удалось открыть локальную библиотеку."));
+        };
+
+        request.onsuccess = () => {
+            const connection = request.result;
+            db = connection;
+
+            connection.onversionchange = () => {
+                console.warn("SoundWave: база обновляется в другой вкладке. Соединение закрыто для защиты данных.");
+                connection.close();
+                if (db === connection) db = null;
+                dbReadyPromise = null;
+            };
+
+            connection.onclose = () => {
+                if (db === connection) db = null;
+            };
+
+            resolve(connection);
+        };
+    });
+}
+
+function getSoundWaveDatabase() {
+    if (db) return Promise.resolve(db);
+    if (!dbReadyPromise) {
+        dbReadyPromise = openSoundWaveDatabase().catch(error => {
+            dbReadyPromise = null;
+            throw error;
+        });
     }
-};
+    return dbReadyPromise;
+}
 
+function getDatabaseErrorMessage(error, context = "операции") {
+    const normalized = getIndexedDBError(error);
+    const name = normalized.name || "UnknownError";
+    const messages = {
+        QuotaExceededError: "В хранилище Safari закончилось место. Музыка не удалена; освободи место на устройстве или экспортируй резервную копию и повтори операцию.",
+        DataCloneError: "Браузер не смог безопасно сохранить данные файла. Исходная запись не должна быть изменена.",
+        TransactionInactiveError: "Браузер успел закрыть операцию сохранения. Повтори действие.",
+        InvalidStateError: "Локальное хранилище временно недоступно. Перезагрузи страницу и повтори действие.",
+        AbortError: "Браузер прервал сохранение. Проверь свободное место и повтори действие.",
+        NotFoundError: "Запись не найдена в локальной библиотеке. Обнови список треков.",
+        SecurityError: "Браузер запретил доступ к локальному хранилищу. Проверь настройки приватности Safari."
+    };
+    return messages[name] || `Не удалось выполнить ${context} (код: ${name}). Подробности доступны в журнале ошибок браузера.`;
+}
 
-request.onsuccess = function(event) {
-
-    db =
-        event.target.result;
-
-
+dbReadyPromise = getSoundWaveDatabase();
+dbReadyPromise.then(() => {
     loadTracks();
     loadArtists();
     loadSettings();
-};
-
-
-request.onerror = function(event) {
-
-    console.error(
-        "Ошибка базы:",
-        event.target.error
-    );
-};
+}).catch(error => {
+    console.error("SoundWave: не удалось инициализировать IndexedDB:", error);
+    const status = document.querySelector("#metadata-assist-status");
+    if (status) status.textContent = getDatabaseErrorMessage(error, "открытие библиотеки");
+});
 
 
 // ==================================================
@@ -2141,24 +2192,43 @@ function openTrackCard(track) {
                 }
             }
 
-            // Сначала читаем актуальную запись из IndexedDB и обновляем её.
-            // Это гарантирует, что аудиоблоб не потеряется при изменении только обложки.
+            // Чтение и запись выполняются в одной readwrite-транзакции.
+            // Это атомарно: если put не завершится, исходная запись останется целой.
+            const database = await getSoundWaveDatabase();
             const savedTrack = await new Promise((resolve, reject) => {
-                let result = null;
-                let request;
                 let transaction;
+                let operationError = null;
+                let updatedRecord = null;
+
                 try {
-                    transaction = db.transaction("tracks", "readwrite");
+                    transaction = database.transaction("tracks", "readwrite");
                     const store = transaction.objectStore("tracks");
-                    request = store.get(track.id);
-                    request.onsuccess = () => {
-                        const existing = request.result;
+
+                    transaction.oncomplete = () => resolve(updatedRecord);
+                    transaction.onerror = event => {
+                        operationError = operationError || event.target?.error || transaction.error;
+                    };
+                    transaction.onabort = () => reject(
+                        getIndexedDBError(
+                            operationError || transaction.error,
+                            "Браузер отменил транзакцию сохранения."
+                        )
+                    );
+
+                    const getRequest = store.get(track.id);
+                    getRequest.onerror = () => {
+                        operationError = getRequest.error || new Error("Не удалось прочитать текущую запись трека.");
+                    };
+
+                    getRequest.onsuccess = () => {
+                        const existing = getRequest.result;
                         if (!existing) {
+                            operationError = new Error("Трек не найден в локальной базе. Обнови библиотеку и попробуй снова.");
                             try { transaction.abort(); } catch (_) {}
-                            reject(new Error("Трек не найден в локальной базе. Обнови библиотеку и попробуй снова."));
                             return;
                         }
-                        result = {
+
+                        updatedRecord = {
                             ...existing,
                             title,
                             artist,
@@ -2167,25 +2237,41 @@ function openTrackCard(track) {
                             year: yearValue ? Number(yearValue) : "",
                             cover: editedCover
                         };
+
                         if (audioReplacement) {
-                            result.audio = audioReplacement;
-                            result.duration = formatDuration(durationReplacement);
-                            result.originalFileName = replacementAudio.name;
-                            result.audioFormat = audioReplacement.type || replacementAudio.type || "audio/unknown";
+                            updatedRecord.audio = audioReplacement;
+                            updatedRecord.duration = formatDuration(durationReplacement);
+                            updatedRecord.originalFileName = replacementAudio.name;
+                            updatedRecord.audioFormat = audioReplacement.type || replacementAudio.type || "audio/unknown";
                         }
-                        store.put(result);
+
+                        const putRequest = store.put(updatedRecord);
+                        putRequest.onerror = () => {
+                            operationError = putRequest.error || new Error("IndexedDB отклонила запись изменений.");
+                        };
                     };
-                    request.onerror = () => {
-                        try { transaction.abort(); } catch (_) {}
-                        reject(request.error || new Error("Не удалось прочитать запись трека."));
-                    };
-                    transaction.oncomplete = () => resolve(result);
-                    transaction.onerror = () => reject(transaction.error || request?.error || new Error("Ошибка транзакции IndexedDB."));
-                    transaction.onabort = () => reject(transaction.error || request?.error || new Error("Браузер отменил сохранение. Возможно, закончилось место в хранилище."));
                 } catch (error) {
-                    reject(error);
+                    reject(getIndexedDBError(error, "Не удалось начать транзакцию сохранения."));
                 }
             });
+
+            // Дополнительное чтение после commit: подтверждаем, что изменения действительно записаны.
+            const verifiedTrack = await new Promise((resolve, reject) => {
+                let transaction;
+                try {
+                    transaction = database.transaction("tracks", "readonly");
+                    const request = transaction.objectStore("tracks").get(track.id);
+                    request.onsuccess = () => resolve(request.result || null);
+                    request.onerror = () => reject(getIndexedDBError(request.error, "Не удалось проверить сохранённую запись."));
+                    transaction.onabort = () => reject(getIndexedDBError(transaction.error, "Проверка сохранения была прервана."));
+                } catch (error) {
+                    reject(getIndexedDBError(error, "Не удалось проверить сохранённую запись."));
+                }
+            });
+
+            if (!verifiedTrack || verifiedTrack.title !== title || verifiedTrack.artist !== artist || verifiedTrack.cover !== editedCover) {
+                throw new Error("Проверка после сохранения не пройдена. Изменения не подтверждены; повтори попытку.");
+            }
 
             if (!savedTrack) throw new Error("База не вернула сохранённую запись.");
             if (currentTrack?.id === savedTrack.id) {
@@ -2214,9 +2300,7 @@ function openTrackCard(track) {
                 message: error?.message,
                 trackId: track?.id
             });
-            status.textContent = error?.name === "QuotaExceededError"
-                ? "Не хватает места в памяти Safari. Уменьши обложку или освободи место."
-                : (error?.message || "Не удалось сохранить изменения в библиотеке.");
+            status.textContent = getDatabaseErrorMessage(error, "сохранение трека");
             button.disabled = false;
         }
     });
