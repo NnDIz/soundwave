@@ -2197,11 +2197,6 @@ function openTrackCard(track) {
             status.textContent = "Укажи корректный год от 1900 до 2100.";
             return;
         }
-        if (!db) {
-            status.textContent = "Локальная библиотека ещё не готова. Перезагрузи страницу и попробуй снова.";
-            return;
-        }
-
         button.disabled = true;
         status.textContent = "Сохраняем изменения…";
         try {
@@ -2285,10 +2280,13 @@ function openTrackCard(track) {
                 let transaction;
                 try {
                     transaction = database.transaction("tracks", "readonly");
+                    let verifiedRecord = null;
                     const request = transaction.objectStore("tracks").get(track.id);
-                    request.onsuccess = () => resolve(request.result || null);
-                    request.onerror = () => reject(getIndexedDBError(request.error, "Не удалось проверить сохранённую запись."));
-                    transaction.onabort = () => reject(getIndexedDBError(transaction.error, "Проверка сохранения была прервана."));
+                    request.onsuccess = () => { verifiedRecord = request.result || null; };
+                    request.onerror = () => { transaction.__soundWaveError = request.error; };
+                    transaction.oncomplete = () => resolve(verifiedRecord);
+                    transaction.onerror = event => { transaction.__soundWaveError = event.target?.error || transaction.error; };
+                    transaction.onabort = () => reject(getIndexedDBError(transaction.__soundWaveError || transaction.error, "Проверка сохранения была прервана."));
                 } catch (error) {
                     reject(getIndexedDBError(error, "Не удалось проверить сохранённую запись."));
                 }
@@ -2983,9 +2981,12 @@ saveTrackButton.addEventListener(
             );
 
 
-            alert(
-                "Не удалось прочитать или преобразовать этот аудиофайл. Возможно, формат не поддерживается либо файл повреждён."
-            );
+            const status = document.querySelector("#metadata-assist-status");
+            if (error?.name && error.name !== "Error") {
+                if (status) status.textContent = getDatabaseErrorMessage(error, "сохранение трека");
+            } else {
+                alert(error?.message || "Не удалось прочитать или преобразовать аудиофайл. Возможно, формат не поддерживается либо файл повреждён.");
+            }
 
 
             saveTrackButton.disabled =
