@@ -168,6 +168,10 @@ let currentAudio = null;
 
 let currentTrack = null;
 
+// Последний снимок библиотеки в памяти. Нужен, чтобы Play не зависел
+// от асинхронного чтения IndexedDB в момент нажатия (особенно iOS Safari).
+let libraryTracksCache = [];
+
 let currentAudioUrl = null;
 
 
@@ -559,6 +563,8 @@ function loadTracks() {
 
             const savedTracks =
                 event.target.result;
+
+            libraryTracksCache = Array.isArray(savedTracks) ? savedTracks : [];
 
 
             const list =
@@ -1120,47 +1126,38 @@ function updatePlayerButton() {
 // ==================================================
 
 // ЕДИНАЯ ЛОГИКА PLAY / PAUSE ДЛЯ ВСЕХ КНОПОК
-async function togglePlayback() {
+function togglePlayback() {
     if (currentAudio) {
         if (currentAudio.paused) {
-            currentAudio.play().catch(error => {
-                console.error("Не удалось продолжить воспроизведение:", error);
+            const audio = currentAudio;
+            audio.play().catch(error => {
+                if (currentAudio === audio) {
+                    console.error("Не удалось продолжить воспроизведение:", error);
+                    updatePlayerButton();
+                }
             });
         } else {
             currentAudio.pause();
         }
+        updatePlayerButton();
         return;
     }
 
-    // После перезагрузки currentTrack может быть восстановлен,
-    // но объект Audio ещё не создан. Создаём его заново.
-    if (currentTrack && currentTrack.audio) {
-        playTrack(currentTrack);
+    // Не обращаемся к IndexedDB после нажатия: Safari может потерять
+    // пользовательскую активацию во время await и запретить audio.play().
+    const cachedSelected = currentTrack && libraryTracksCache.find(
+        item => item.id === currentTrack.id && item.audio
+    );
+    const trackToPlay = cachedSelected || [...libraryTracksCache].reverse()
+        .find(item => item && item.audio);
+
+    if (trackToPlay) {
+        playTrack(trackToPlay);
         return;
     }
 
-    // Если пользователь нажал Play до завершения восстановления
-    // последнего трека, запускаем самый недавно добавленный трек.
-    if (!db) return;
-
-    try {
-        const tracks = await new Promise((resolve, reject) => {
-            const request = db.transaction("tracks", "readonly")
-                .objectStore("tracks")
-                .getAll();
-            request.onsuccess = () => resolve(request.result || []);
-            request.onerror = () => reject(request.error);
-        });
-
-        const firstPlayableTrack = [...tracks].reverse()
-            .find(track => track && track.audio);
-
-        if (firstPlayableTrack) {
-            playTrack(firstPlayableTrack);
-        }
-    } catch (error) {
-        console.error("Не удалось загрузить трек для воспроизведения:", error);
-    }
+    console.warn("SoundWave: нет доступного аудиотрека в локальном кеше.");
+    updatePlayerButton();
 }
 
 
@@ -2335,6 +2332,7 @@ function openTrackCard(track) {
                 store => store.delete(track.id),
                 "удаление трека"
             );
+            libraryTracksCache = libraryTracksCache.filter(item => item.id !== track.id);
             if(currentTrack?.id===track.id){
                 currentAudio?.pause(); currentAudio=null; currentTrack=null;
                 if(currentAudioUrl)URL.revokeObjectURL(currentAudioUrl); currentAudioUrl=null;
@@ -2958,11 +2956,13 @@ saveTrackButton.addEventListener(
                 }
             }
 
-            await runSoundWaveWrite(
+            const newTrackId = await runSoundWaveWrite(
                 "tracks",
                 store => store.add(track),
                 "добавление аудиотрека"
             );
+            track.id = newTrackId;
+            libraryTracksCache = [...libraryTracksCache.filter(item => item.id !== newTrackId), track];
 
             console.log("Трек сохранён:", { id: track.id, title: track.title });
             addTrackForm.classList.remove("active");
