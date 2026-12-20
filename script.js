@@ -479,7 +479,7 @@ function loadTracks() {
 
 
     store.getAll().onsuccess =
-        async function(event) {
+        function(event) {
 
             const savedTracks =
                 event.target.result;
@@ -571,64 +571,12 @@ function loadTracks() {
             // КАРТОЧКИ МОЕЙ МУЗЫКИ
             // ==========================================
 
-            for (
-                const track
-                of savedTracks
-            ) {
+            // Не создаём Audio-объекты при каждом обновлении списка.
+            // На iOS Safari повторная загрузка media-элементов может
+            // прерывать воспроизведение текущего трека.
+            // Длительность вычисляется при импорте/замене файла.
 
-                if (track.audio) {
-
-                    try {
-
-                        const seconds =
-                            await getAudioDuration(
-                                track.audio
-                            );
-
-
-                        const duration =
-                            formatDuration(
-                                seconds
-                            );
-
-
-                        if (
-                            track.duration !==
-                            duration
-                        ) {
-
-                            const transaction =
-                                db.transaction(
-                                    "tracks",
-                                    "readwrite"
-                                );
-
-
-                            const updateStore =
-                                transaction.objectStore(
-                                    "tracks"
-                                );
-
-
-                            track.duration =
-                                duration;
-
-
-                            updateStore.put(
-                                track
-                            );
-                        }
-
-                    }
-                    catch (error) {
-
-                        console.error(
-                            `Не удалось определить длительность "${track.title}":`,
-                            error
-                        );
-                    }
-                }
-
+            for (const track of savedTracks) {
 
                 const card =
                     document.createElement(
