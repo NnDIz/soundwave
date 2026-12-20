@@ -2064,14 +2064,14 @@ function readImageAsOptimizedDataUrl(file) {
             const image = new Image();
             image.onerror = () => reject(new Error("Изображение повреждено или не поддерживается."));
             image.onload = () => {
-                const scale = Math.min(1, 1200 / Math.max(image.naturalWidth, image.naturalHeight));
+                const scale = Math.min(1, 640 / Math.max(image.naturalWidth, image.naturalHeight));
                 const canvas = document.createElement("canvas");
                 canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
                 canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
                 const context = canvas.getContext("2d");
                 if (!context) { reject(new Error("Не удалось обработать изображение.")); return; }
                 context.drawImage(image, 0, 0, canvas.width, canvas.height);
-                resolve(canvas.toDataURL("image/jpeg", 0.86));
+                resolve(canvas.toDataURL("image/jpeg", 0.72));
             };
             image.src = reader.result;
         };
