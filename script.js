@@ -2859,9 +2859,11 @@ saveTrackButton.addEventListener(
 
         // Онлайн-каталог нужен только для автозаполнения метаданных.
         // Сохранение трека выполняется локально через IndexedDB и не зависит от сети.
-        if (!db) {
+        try {
+            await getSoundWaveDatabase();
+        } catch (error) {
             const status = document.querySelector("#metadata-assist-status");
-            if (status) status.textContent = "Локальное хранилище ещё не готово. Подожди пару секунд и нажми «Добавить в библиотеку» ещё раз.";
+            if (status) status.textContent = getDatabaseErrorMessage(error, "открытие библиотеки");
             saveTrackButton.disabled = false;
             return;
         }
@@ -2941,88 +2943,37 @@ saveTrackButton.addEventListener(
             };
 
 
-            const transaction =
-                db.transaction(
-                    "tracks",
-                    "readwrite"
-                );
+            // Если браузер предоставляет оценку хранилища, заранее предупреждаем
+            // о заведомо недостаточном месте. Оценка не заменяет обработку реальной ошибки.
+            if (navigator.storage?.estimate) {
+                try {
+                    const estimate = await navigator.storage.estimate();
+                    const available = Number(estimate.quota) - Number(estimate.usage);
+                    if (Number.isFinite(available) && available > 0 && playableAudio.size > available) {
+                        const quotaError = new Error("Недостаточно свободного места для аудиофайла.");
+                        quotaError.name = "QuotaExceededError";
+                        throw quotaError;
+                    }
+                } catch (estimateError) {
+                    if (estimateError?.name === "QuotaExceededError") throw estimateError;
+                    console.warn("SoundWave: оценка свободного места недоступна:", estimateError);
+                }
+            }
 
-
-            const store =
-                transaction.objectStore(
-                    "tracks"
-                );
-
-
-            store.add(
-                track
+            await runSoundWaveWrite(
+                "tracks",
+                store => store.add(track),
+                "добавление аудиотрека"
             );
 
-
-            transaction.oncomplete =
-                function() {
-
-                    console.log(
-                        "Трек сохранён:",
-                        track
-                    );
-
-
-                    addTrackForm.classList.remove(
-                        "active"
-                    );
-
-
-                    document.body.classList.remove(
-                        "track-form-open"
-                    );
-
-
-                    trackFileInput.value =
-                        "";
-
-
-                    Object
-                        .values(
-                            trackFields
-                        )
-                        .forEach(
-                            function(field) {
-
-                                field.value =
-                                    "";
-                            }
-                        );
-
-
-                    saveTrackButton.disabled =
-                        false;
-
-
-                    loadTracks();
-                    loadArtists();
-                };
-
-
-            transaction.onerror =
-                function(event) {
-                    const error = event.target.error || transaction.error;
-                    console.error("Ошибка сохранения:", error);
-                    const status = document.querySelector("#metadata-assist-status");
-                    if (status) {
-                        status.textContent = error && error.name === "QuotaExceededError"
-                            ? "В памяти устройства недостаточно места для сохранения этого аудиофайла."
-                            : "Не удалось сохранить трек в локальную библиотеку. Проверь доступ к хранилищу и попробуй ещё раз.";
-                    }
-                    saveTrackButton.disabled = false;
-                };
-
-            transaction.onabort = function() {
-                console.error("Сохранение трека отменено:", transaction.error);
-                const status = document.querySelector("#metadata-assist-status");
-                if (status) status.textContent = "Сохранение было прервано браузером. Попробуй ещё раз.";
-                saveTrackButton.disabled = false;
-            };
+            console.log("Трек сохранён:", { id: track.id, title: track.title });
+            addTrackForm.classList.remove("active");
+            document.body.classList.remove("track-form-open");
+            trackFileInput.value = "";
+            Object.values(trackFields).forEach(field => { field.value = ""; });
+            saveTrackButton.disabled = false;
+            loadTracks();
+            loadArtists();
 
         }
         catch (error) {
