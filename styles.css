@@ -2512,3 +2512,61 @@ input[type="range"] {
     display:block; width:100%; margin:0!important; white-space:nowrap!important;
     overflow:hidden; text-overflow:ellipsis; opacity:1!important; text-align:center;
 }
+
+
+/* Карточки: одно нажатие — play/pause, двойное — редактор. */
+.track-card-interactive,.my-music-card.track-card-interactive,.search-result.track-card-interactive {
+    cursor:pointer; -webkit-tap-highlight-color:transparent; user-select:none;
+}
+.track-card-interactive:focus-visible {outline:2px solid var(--sw-accent,#8b7cff);outline-offset:3px;}
+.track-card-interactive:active {transform:scale(.985);}
+.my-music-play {display:none!important;}
+.track-editor-content {
+    width:min(940px,calc(100vw - 28px)); max-width:calc(100vw - 28px);
+    max-height:min(88vh,900px); overflow-y:auto; align-items:flex-start; gap:28px;
+}
+.track-editor-cover-column {
+    width:min(34%,280px); flex:0 0 min(34%,280px);
+    display:flex; flex-direction:column; gap:10px;
+}
+.track-editor-cover-column .track-full-card-cover {width:100%;height:auto;aspect-ratio:1;display:block;}
+.track-editor-upload-cover,.track-editor-reset-cover,.track-editor-replace-audio,
+.track-editor-save,.track-editor-delete {
+    display:inline-flex;align-items:center;justify-content:center;min-height:40px;padding:9px 13px;
+    border:1px solid rgba(160,174,220,.2);border-radius:10px;color:var(--sw-text,#f4f6ff);
+    background:rgba(139,124,255,.13);cursor:pointer;font-size:13px;
+}
+.track-editor-reset-cover {background:rgba(255,255,255,.05);}
+.track-editor-fields {min-width:0;gap:12px;}
+.track-editor-eyebrow {color:#a99eff;font-size:10px;letter-spacing:.14em;font-weight:800;}
+.track-editor-heading {font-size:24px!important;margin:0 0 2px!important;}
+.track-editor-fields>label,.track-editor-two-fields>label {
+    display:flex;flex-direction:column;gap:5px;color:var(--sw-muted,#929bb2);font-size:12px;
+}
+.track-editor-fields input {
+    width:100%;min-width:0;min-height:40px;padding:9px 11px;border:1px solid var(--sw-border,rgba(160,174,220,.14));
+    border-radius:9px;color:var(--sw-text,#f4f6ff);background:rgba(255,255,255,.045);font-size:14px;
+}
+.track-editor-two-fields {display:grid;grid-template-columns:1fr 1fr;gap:10px;}
+.track-editor-audio {
+    display:flex;align-items:center;justify-content:space-between;gap:12px;padding:11px;
+    border:1px solid var(--sw-border,rgba(160,174,220,.14));border-radius:11px;background:rgba(255,255,255,.035);
+}
+.track-editor-audio>div {min-width:0;display:flex;flex-direction:column;gap:3px;}
+.track-editor-audio strong {font-size:12px;}
+.track-editor-audio span {color:var(--sw-muted,#929bb2);font-size:11px;overflow-wrap:anywhere;}
+.track-editor-status {min-height:18px;margin:0;color:#b7adff;font-size:12px;}
+.track-editor-actions {display:flex;flex-wrap:wrap;gap:8px;align-items:center;}
+.track-editor-actions .track-full-card-play {min-height:40px;padding:9px 13px;font-size:13px;}
+.track-editor-save {margin-left:auto;border:0;background:linear-gradient(135deg,#7968f4,#5a4bd0);font-weight:700;}
+.track-editor-delete {color:#ff9aab;background:rgba(255,80,110,.08);border-color:rgba(255,80,110,.2);}
+@media(max-width:700px){
+ .track-editor-content{display:flex;flex-direction:column;gap:16px;padding:22px 16px;}
+ .track-editor-cover-column{width:100%;flex:0 0 auto;display:grid;grid-template-columns:112px 1fr;align-items:center;}
+ .track-editor-cover-column .track-full-card-cover{grid-row:span 2;width:112px;height:112px;}
+ .track-editor-upload-cover,.track-editor-reset-cover{min-height:38px;}
+ .track-editor-fields{width:100%;}
+ .track-editor-heading{font-size:21px!important;}
+ .track-editor-actions{display:grid;grid-template-columns:1fr 1fr;}
+ .track-editor-save{grid-column:1/-1;margin-left:0;}
+}
