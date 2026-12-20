@@ -1765,627 +1765,284 @@ navigationLinks.forEach(
 
 
 // ==================================================
-// ИСПОЛНИТЕЛИ
 // ==================================================
+ // ИСПОЛНИТЕЛИ — КАТАЛОГ И УПРАВЛЯЕМАЯ КАРТА
+ // ==================================================
 
-const artistSelect =
-    document.querySelector(
-        "#artist-select"
-    );
-
-
-const artistSearch =
-    document.querySelector(
-        ".artist-controls input"
-    );
-
-
-const artistSpace =
-    document.querySelector(
-        ".artist-space"
-    );
-
-
-const artistWorld =
-    document.querySelector(
-        ".artist-world"
-    );
-
+const artistSelect = document.querySelector("#artist-select");
+const artistSearch = document.querySelector("#artist-search");
+const artistSpace = document.querySelector(".artist-space");
+const artistWorld = document.querySelector(".artist-world");
+const artistSummary = document.querySelector("#artist-summary");
+const artistZoomIn = document.querySelector("#artist-zoom-in");
+const artistZoomOut = document.querySelector("#artist-zoom-out");
+const artistReset = document.querySelector("#artist-reset");
 
 let artists = [];
-
 let artistTracks = [];
+let cameraX = 0;
+let cameraY = 0;
+let artistZoom = 1;
+let isDragging = false;
+let dragMoved = false;
+let dragStartX = 0;
+let dragStartY = 0;
+let dragCameraX = 0;
+let dragCameraY = 0;
+let activeArtistFilter = "all";
 
+function normalizeArtistName(value) {
+    return String(value || "")
+        .normalize("NFKC")
+        .trim()
+        .replace(/\s+/g, " ")
+        .toLocaleLowerCase("ru");
+}
 
-// ==================================================
-// ЗАГРУЗКА ИСПОЛНИТЕЛЕЙ
-// ==================================================
+function getArtistLabel(track) {
+    const value = String(track.artist || "").trim().replace(/\s+/g, " ");
+    return value || "Без исполнителя";
+}
 
 function loadArtists() {
+    if (!db) return;
+    const transaction = db.transaction("tracks", "readonly");
+    const request = transaction.objectStore("tracks").getAll();
 
-    const transaction =
-        db.transaction(
-            "tracks",
-            "readonly"
+    request.onsuccess = function() {
+        artistTracks = Array.isArray(request.result) ? request.result : [];
+        const groups = new Map();
+
+        artistTracks.forEach(track => {
+            const label = getArtistLabel(track);
+            const key = normalizeArtistName(label) || "__unknown__";
+            if (!groups.has(key)) {
+                groups.set(key, { key, name: label, image: "empty-photo-artist.png", tracks: [] });
+            } else if (label.length > groups.get(key).name.length) {
+                groups.get(key).name = label;
+            }
+            groups.get(key).tracks.push(track);
+        });
+
+        artists = [...groups.values()].sort((a, b) =>
+            a.name.localeCompare(b.name, "ru", { sensitivity: "base" })
         );
 
+        const previous = artistSelect.value;
+        artistSelect.replaceChildren(new Option("Все исполнители", "all"));
+        artists.forEach(artist => artistSelect.add(new Option(
+            `${artist.name} · ${artist.tracks.length}`,
+            artist.key
+        )));
+        artistSelect.value = artists.some(item => item.key === previous) ? previous : "all";
 
-    const store =
-        transaction.objectStore(
-            "tracks"
-        );
+        renderArtists();
+        updateArtistSummary();
+        requestAnimationFrame(centerArtists);
+    };
 
-
-    store.getAll().onsuccess =
-        function(event) {
-
-            artistTracks =
-                event.target.result;
-
-
-            const names =
-                [
-                    ...new Set(
-                        artistTracks
-                            .map(
-                                track =>
-                                    track.artist
-                            )
-                            .filter(Boolean)
-                    )
-                ];
-
-
-            artists =
-                names.map(
-                    function(name) {
-
-                        return {
-                            name: name,
-                            image:
-                                "empty-photo-artist.png"
-                        };
-                    }
-                );
-
-
-            artistSelect.innerHTML =
-                `<option value="Все исполнители">Все исполнители</option>`;
-
-
-            artists.forEach(
-                function(artist) {
-
-                    const option =
-                        document.createElement(
-                            "option"
-                        );
-
-
-                    option.value =
-                        artist.name;
-
-
-                    option.textContent =
-                        artist.name;
-
-
-                    artistSelect.appendChild(
-                        option
-                    );
-                }
-            );
-
-
-            renderArtists();
-
-            centerArtists();
-        };
+    request.onerror = function() {
+        console.error("Не удалось загрузить список исполнителей:", request.error);
+        if (artistSummary) artistSummary.textContent = "Не удалось загрузить библиотеку исполнителей.";
+    };
 }
 
-
-// ==================================================
-// ПОИСК ИСПОЛНИТЕЛЕЙ
-// ==================================================
-
-artistSearch.addEventListener(
-    "input",
-    function() {
-
-        const search =
-            artistSearch.value
-                .toLowerCase()
-                .replace(
-                    /\s/g,
-                    ""
-                );
-
-
-        document
-            .querySelectorAll(
-                ".artist-node"
-            )
-            .forEach(
-                function(node, index) {
-
-                    const name =
-                        artists[index]
-                            .name
-                            .toLowerCase()
-                            .replace(
-                                /\s/g,
-                                ""
-                            );
-
-
-                    node.style.opacity =
-                        "1";
-
-
-                    node.style.boxShadow =
-                        "";
-
-
-                    if (!search) {
-                        return;
-                    }
-
-
-                    let position =
-                        0;
-
-
-                    let matched =
-                        0;
-
-
-                    for (
-                        const letter
-                        of name
-                    ) {
-
-                        if (
-                            letter ===
-                            search[position]
-                        ) {
-
-                            matched++;
-
-                            position++;
-
-
-                            if (
-                                position ===
-                                search.length
-                            ) {
-                                break;
-                            }
-                        }
-                    }
-
-
-                    if (!matched) {
-
-                        node.style.opacity =
-                            "0.25";
-
-                        return;
-                    }
-
-
-                    const percent =
-                        matched /
-                        name.length;
-
-
-                    const glow =
-                        10 +
-                        percent *
-                        80;
-
-
-                    node.style.opacity =
-                        0.25 +
-                        percent *
-                        0.75;
-
-
-                    node.style.boxShadow = `
-                        0 0 ${glow}px #7d8cff,
-                        0 0 ${glow * 2}px #7d8cff,
-                        0 0 ${glow * 3}px #7d8cff
-                    `;
-                }
-            )
-    }
-);
-
-
-// ==================================================
-// КАМЕРА ИСПОЛНИТЕЛЕЙ
-// ==================================================
-
-let cameraX = 0;
-
-let cameraY = 0;
-
-let isDragging = false;
-
-let startX = 0;
-
-let startY = 0;
-
-
-artistSpace.addEventListener(
-    "mousedown",
-    function(event) {
-
-        isDragging =
-            true;
-
-
-        startX =
-            event.clientX;
-
-
-        startY =
-            event.clientY;
-    }
-);
-
-
-artistSpace.addEventListener(
-    "mousemove",
-    function(event) {
-
-        if (!isDragging) {
-            return;
-        }
-
-
-        moveCamera(
-            cameraX +
-            event.clientX -
-            startX,
-
-            cameraY +
-            event.clientY -
-            startY
-        );
-
-
-        startX =
-            event.clientX;
-
-
-        startY =
-            event.clientY;
-    }
-);
-
-
-artistSpace.addEventListener(
-    "mouseup",
-    function() {
-
-        isDragging =
-            false;
-    }
-);
-
-
-artistSpace.addEventListener(
-    "mouseleave",
-    function() {
-
-        isDragging =
-            false;
-    }
-);
-
-
-function moveCamera(
-    x,
-    y
-) {
-
-    cameraX =
-        x;
-
-
-    cameraY =
-        y;
-
-
-    artistWorld.style.transform =
-        `translate(${x}px, ${y}px)`;
+function updateArtistSummary(visibleCount = artists.length) {
+    if (!artistSummary) return;
+    const trackCount = artistTracks.length;
+    const artistWord = visibleCount === 1 ? "исполнитель" : visibleCount >= 2 && visibleCount <= 4 ? "исполнителя" : "исполнителей";
+    const trackWord = trackCount === 1 ? "трек" : trackCount >= 2 && trackCount <= 4 ? "трека" : "треков";
+    artistSummary.textContent = `${visibleCount} ${artistWord} · ${trackCount} ${trackWord} в библиотеке`;
 }
-
-
-// ==================================================
-// МОДАЛЬНОЕ ОКНО ИСПОЛНИТЕЛЯ
-// ==================================================
-
-const artistModal =
-    document.querySelector(
-        "#artist-modal"
-    );
-
-
-const artistModalClose =
-    document.querySelector(
-        "#artist-modal-close"
-    );
-
-
-function openArtist(
-    artist
-) {
-
-    const tracks =
-        artistTracks.filter(
-            track =>
-                track.artist ===
-                artist.name
-        );
-
-
-    document.querySelector(
-        "#artist-modal-image"
-    ).src =
-        artist.image;
-
-
-    document.querySelector(
-        "#artist-modal-name"
-    ).textContent =
-        artist.name;
-
-
-    document.querySelector(
-        "#artist-modal-tracks"
-    ).textContent =
-        `${tracks.length} треков`;
-
-
-    const list =
-        document.querySelector(
-            "#artist-modal-tracks-list"
-        );
-
-
-    list.innerHTML =
-        "";
-
-
-    tracks.forEach(
-        function(track) {
-
-            const card =
-                document.createElement(
-                    "div"
-                );
-
-
-            card.className =
-                "artist-modal-track";
-
-
-            card.innerHTML = `
-                <button class="artist-track-play">
-                    ▶
-                </button>
-
-                <div>
-                    <span>${track.title}</span>
-                    <div>${track.artist}</div>
-                </div>
-
-                <span>
-                    ${track.duration || "Неизвестно"}
-                </span>
-            `;
-
-
-            card
-                .querySelector(
-                    ".artist-track-play"
-                )
-                .addEventListener(
-                    "click",
-                    function() {
-
-                        playTrack(
-                            track
-                        );
-                    }
-                );
-
-
-            list.appendChild(
-                card
-            );
-        }
-    );
-
-
-    artistModal.classList.add(
-        "active"
-    );
-}
-
-
-artistModalClose.addEventListener(
-    "click",
-    function() {
-
-        artistModal.classList.remove(
-            "active"
-        );
-    }
-);
-
-
-// ==================================================
-// ОТРИСОВКА ИСПОЛНИТЕЛЕЙ
-// ==================================================
 
 function renderArtists() {
+    artistWorld.replaceChildren();
 
-    artistWorld.innerHTML =
-        "";
-
-
-    artists.forEach(
-        function(artist, index) {
-
-            const tracks =
-                artistTracks.filter(
-                    track =>
-                        track.artist ===
-                        artist.name
-                );
-
-
-            const node =
-                document.createElement(
-                    "div"
-                );
-
-
-            node.className =
-                "artist-node";
-
-
-            node.innerHTML = `
-                <img
-                    src="${artist.image}"
-                    alt="${artist.name}"
-                >
-
-                <span>
-                    ${artist.name} • ${tracks.length} треков
-                </span>
-            `;
-
-
-            const size =
-                50 +
-                tracks.length *
-                5;
-
-
-            node.style.width =
-                `${size}px`;
-
-
-            node.style.height =
-                `${size}px`;
-
-
-            node.style.left =
-                `${500 + (index % 4) * 500}px`;
-
-
-            node.style.top =
-                `${400 + Math.floor(index / 4) * 400}px`;
-
-
-            node.addEventListener(
-                "click",
-                function() {
-
-                    openArtist(
-                        artist
-                    );
-                }
-            );
-
-
-            artistWorld.appendChild(
-                node
-            );
-        }
+    const query = normalizeArtistName(artistSearch ? artistSearch.value : "");
+    const selected = artistSelect ? artistSelect.value : "all";
+    const filtered = artists.filter(artist =>
+        (!query || normalizeArtistName(artist.name).includes(query)) &&
+        (selected === "all" || artist.key === selected)
     );
+
+    const columns = Math.max(1, Math.min(4, Math.floor(Math.max(320, artistSpace.clientWidth - 80) / 230)));
+    const rows = Math.max(1, Math.ceil(filtered.length / columns));
+    artistWorld.style.width = `${columns * 230 + 80}px`;
+    artistWorld.style.height = `${rows * 205 + 80}px`;
+
+    filtered.forEach((artist, index) => {
+        const node = document.createElement("button");
+        node.type = "button";
+        node.className = "artist-node";
+        node.style.left = `${40 + (index % columns) * 230}px`;
+        node.style.top = `${35 + Math.floor(index / columns) * 205}px`;
+        node.setAttribute("aria-label", `${artist.name}, ${artist.tracks.length} треков`);
+
+        const image = document.createElement("img");
+        image.src = artist.image;
+        image.alt = "";
+        image.loading = "lazy";
+
+        const label = document.createElement("span");
+        label.className = "artist-node-label";
+        label.textContent = artist.name;
+
+        const count = document.createElement("small");
+        count.textContent = `${artist.tracks.length} ${artist.tracks.length === 1 ? "трек" : "треков"}`;
+
+        node.append(image, label, count);
+        node.addEventListener("click", () => {
+            if (dragMoved) return;
+            openArtist(artist);
+        });
+        artistWorld.appendChild(node);
+    });
+
+    if (!filtered.length) {
+        const empty = document.createElement("div");
+        empty.className = "artist-empty";
+        empty.textContent = artists.length
+            ? "Ничего не найдено. Измени запрос или фильтр."
+            : "Пока нет добавленных треков. Добавь музыку — исполнители появятся здесь.";
+        artistWorld.appendChild(empty);
+        artistWorld.style.width = "100%";
+        artistWorld.style.height = "100%";
+    }
+
+    updateArtistSummary(filtered.length);
+    requestAnimationFrame(centerArtists);
 }
 
-
-// ==================================================
-// ЦЕНТРИРОВАНИЕ ИСПОЛНИТЕЛЕЙ
-// ==================================================
+function moveCamera(x, y) {
+    cameraX = Number.isFinite(x) ? x : 0;
+    cameraY = Number.isFinite(y) ? y : 0;
+    artistWorld.style.transform = `translate(${cameraX}px, ${cameraY}px) scale(${artistZoom})`;
+}
 
 function centerArtists() {
-
+    if (!artistSpace || !artistWorld) return;
+    const worldWidth = artistWorld.offsetWidth * artistZoom;
+    const worldHeight = artistWorld.offsetHeight * artistZoom;
     moveCamera(
-
-        artistSpace.clientWidth / 2 -
-        artistWorld.offsetWidth / 2,
-
-        artistSpace.clientHeight / 2 -
-        artistWorld.offsetHeight / 2
+        Math.max(12, (artistSpace.clientWidth - worldWidth) / 2),
+        Math.max(12, (artistSpace.clientHeight - worldHeight) / 2)
     );
 }
 
+function setArtistZoom(nextZoom, anchorX, anchorY) {
+    const next = Math.min(1.6, Math.max(0.55, nextZoom));
+    if (next === artistZoom) return;
+    const rect = artistSpace.getBoundingClientRect();
+    const px = anchorX ?? rect.width / 2;
+    const py = anchorY ?? rect.height / 2;
+    const worldX = (px - cameraX) / artistZoom;
+    const worldY = (py - cameraY) / artistZoom;
+    artistZoom = next;
+    moveCamera(px - worldX * artistZoom, py - worldY * artistZoom);
+}
 
-// ==================================================
-// ВЫБОР ИСПОЛНИТЕЛЯ
-// ==================================================
+if (artistSearch) artistSearch.addEventListener("input", renderArtists);
+if (artistSelect) artistSelect.addEventListener("change", renderArtists);
+if (artistZoomIn) artistZoomIn.addEventListener("click", () => setArtistZoom(artistZoom + 0.15));
+if (artistZoomOut) artistZoomOut.addEventListener("click", () => setArtistZoom(artistZoom - 0.15));
+if (artistReset) artistReset.addEventListener("click", () => {
+    artistZoom = 1;
+    centerArtists();
+});
 
-artistSelect.addEventListener(
-    "change",
-    function() {
+if (artistSpace) {
+    artistSpace.addEventListener("pointerdown", event => {
+        if (event.target.closest(".artist-node")) return;
+        isDragging = true;
+        dragMoved = false;
+        dragStartX = event.clientX;
+        dragStartY = event.clientY;
+        dragCameraX = cameraX;
+        dragCameraY = cameraY;
+        artistSpace.classList.add("is-dragging");
+        artistSpace.setPointerCapture(event.pointerId);
+    });
 
-        const selected =
-            artistSelect.value;
+    artistSpace.addEventListener("pointermove", event => {
+        if (!isDragging) return;
+        const dx = event.clientX - dragStartX;
+        const dy = event.clientY - dragStartY;
+        if (Math.abs(dx) + Math.abs(dy) > 5) dragMoved = true;
+        moveCamera(dragCameraX + dx, dragCameraY + dy);
+    });
+
+    const stopArtistDrag = () => {
+        isDragging = false;
+        artistSpace.classList.remove("is-dragging");
+        setTimeout(() => { dragMoved = false; }, 0);
+    };
+    artistSpace.addEventListener("pointerup", stopArtistDrag);
+    artistSpace.addEventListener("pointercancel", stopArtistDrag);
+    artistSpace.addEventListener("lostpointercapture", stopArtistDrag);
+
+    artistSpace.addEventListener("wheel", event => {
+        event.preventDefault();
+        const rect = artistSpace.getBoundingClientRect();
+        setArtistZoom(artistZoom + (event.deltaY < 0 ? 0.08 : -0.08), event.clientX - rect.left, event.clientY - rect.top);
+    }, { passive: false });
+}
+
+const artistModal = document.querySelector("#artist-modal");
+const artistModalClose = document.querySelector("#artist-modal-close");
+
+function openArtist(artist) {
+    const tracks = artist.tracks || artistTracks.filter(track =>
+        normalizeArtistName(getArtistLabel(track)) === artist.key
+    );
+
+    document.querySelector("#artist-modal-image").src = artist.image;
+    document.querySelector("#artist-modal-name").textContent = artist.name;
+    document.querySelector("#artist-modal-tracks").textContent =
+        `${tracks.length} ${tracks.length === 1 ? "трек" : "треков"}`;
+
+    const list = document.querySelector("#artist-modal-tracks-list");
+    list.replaceChildren();
+
+    tracks.forEach(track => {
+        const row = document.createElement("div");
+        row.className = "artist-modal-track";
+
+        const play = document.createElement("button");
+        play.type = "button";
+        play.className = "artist-track-play";
+        play.textContent = "▶";
+        play.setAttribute("aria-label", `Воспроизвести ${track.title || "трек"}`);
+        play.addEventListener("click", event => {
+            event.stopPropagation();
+            playTrack(track);
+        });
+
+        const info = document.createElement("div");
+        const title = document.createElement("span");
+        title.textContent = track.title || "Без названия";
+        const artistName = document.createElement("div");
+        artistName.textContent = getArtistLabel(track);
+        info.append(title, artistName);
+
+        const duration = document.createElement("span");
+        duration.textContent = track.duration || "Неизвестно";
+        row.append(play, info, duration);
+        row.addEventListener("click", () => playTrack(track));
+        list.appendChild(row);
+    });
+
+    artistModal.classList.add("active");
+}
+
+if (artistModalClose) artistModalClose.addEventListener("click", () => artistModal.classList.remove("active"));
+if (artistModal) artistModal.addEventListener("click", event => {
+    if (event.target === artistModal) artistModal.classList.remove("active");
+});
+document.addEventListener("keydown", event => {
+    if (event.key === "Escape") artistModal?.classList.remove("active");
+});
 
 
-        if (
-            selected ===
-            "Все исполнители"
-        ) {
-
-            centerArtists();
-
-            return;
-        }
-
-
-        document
-            .querySelectorAll(
-                ".artist-node"
-            )
-            .forEach(
-                function(node, index) {
-
-                    if (
-                        artists[index].name !==
-                        selected
-                    ) {
-                        return;
-                    }
-
-
-                    moveCamera(
-
-                        artistSpace.clientWidth / 2 -
-                        (
-                            node.offsetLeft +
-                            node.offsetWidth / 2
-                        ),
-
-                        artistSpace.clientHeight / 2 -
-                        (
-                            node.offsetTop +
-                            node.offsetHeight / 2
-                        )
-                    );
-                }
-            );
-    }
-);
-
-
-// ==================================================
 // ПОЛНАЯ КАРТОЧКА ТРЕКА
 // ==================================================
 
@@ -2621,66 +2278,151 @@ addTrackButton.addEventListener(
 // ==================================================
 
 function cleanAudioFilePart(value) {
-    return String(value || '')
-        .replace(/\.[a-z0-9]{1,8}$/i, '')
-        .replace(/^\s*\d{1,3}\s*[.\-_)]\s*/, '')
-        .replace(/^\s*\[\d+\]\s*/, '')
-        .replace(/\s*\[(?:official|audio|video|lyrics?|hq|hd|320\s?kbps|\d{4})\]\s*/gi, ' ')
-        .replace(/\s*\((?:official|audio|video|lyrics?|hq|hd|\d{4})\)\s*/gi, ' ')
-        .replace(/[_]+/g, ' ')
-        .replace(/\s{2,}/g, ' ')
-        .replace(/^[\s.-]+|[\s.-]+$/g, '')
+    return String(value || "")
+        .replace(/\.[a-z0-9]{1,8}$/i, "")
+        .replace(/^\s*\d{1,3}\s*[.\-_)]\s*/, "")
+        .replace(/^\s*\[\d+\]\s*/, "")
+        .replace(/\s*\[(?:official|audio|video|lyrics?|hq|hd|320\s?kbps|\d{4})\]\s*/gi, " ")
+        .replace(/\s*\((?:official(?:\s+(?:music\s+)?video)?|audio|video|lyrics?|hq|hd|\d{4})\)\s*/gi, " ")
+        .replace(/\s{2,}/g, " ")
+        .replace(/^[\s.-]+|[\s.-]+$/g, "")
         .trim();
 }
 
 function parseAudioFileName(fileName) {
-    const base = String(fileName || '').replace(/\.[a-z0-9]{1,8}$/i, '').trim();
-    const separators = /(?:\s+[-–—]\s+|_+)/;
-    const parts = base.split(separators).map(cleanAudioFilePart).filter(Boolean);
-    if (parts.length >= 2) {
-        return { artist: parts[0], title: parts.slice(1).join(' — '), matched: true };
+    const base = cleanAudioFilePart(String(fileName || "").replace(/\.[a-z0-9]{1,8}$/i, ""));
+    const patterns = [
+        /^(.+?)\s+[-–—]\s+(.+)$/,
+        /^(.+?)\s+by\s+(.+)$/i,
+        /^(.+?)__(.+)$/
+    ];
+
+    for (const pattern of patterns) {
+        const match = base.match(pattern);
+        if (!match) continue;
+        let artist = cleanAudioFilePart(match[1]);
+        let title = cleanAudioFilePart(match[2]);
+        if (/\s+by\s+/i.test(pattern.source)) [title, artist] = [artist, title];
+        if (artist && title) return { artist, title, matched: true };
     }
-    return { artist: '', title: cleanAudioFilePart(base), matched: false };
+
+    const underscoreParts = base.split(/_+/).map(cleanAudioFilePart).filter(Boolean);
+    if (underscoreParts.length >= 2) {
+        return { artist: underscoreParts[0], title: underscoreParts.slice(1).join(" — "), matched: true };
+    }
+    return { artist: "", title: base, matched: false };
 }
 
 function formatAudioFileSize(bytes) {
-    if (!Number.isFinite(bytes) || bytes <= 0) return 'Размер неизвестен';
-    if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(0) + ' КБ';
-    return (bytes / (1024 * 1024)).toFixed(1) + ' МБ';
+    if (!Number.isFinite(bytes) || bytes <= 0) return "Размер неизвестен";
+    if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(0) + " КБ";
+    return (bytes / (1024 * 1024)).toFixed(1) + " МБ";
 }
 
-function prepareTrackMetadata(file) {
+let metadataLookupToken = 0;
+
+async function lookupTrackMetadata(parsed) {
+    const title = String(parsed.title || "").trim();
+    const artist = String(parsed.artist || "").trim();
+    if (!title) return null;
+
+    const terms = artist
+        ? `recording:"${title.replace(/["\\]/g, " ")}" AND artist:"${artist.replace(/["\\]/g, " ")}"`
+        : `recording:"${title.replace(/["\\]/g, " ")}"`;
+    const url = "https://musicbrainz.org/ws/2/recording/?fmt=json&limit=5&query=" + encodeURIComponent(terms);
+
+    const response = await fetch(url, {
+        headers: { Accept: "application/json" },
+        signal: AbortSignal.timeout(9000)
+    });
+    if (!response.ok) throw new Error(`MusicBrainz: HTTP ${response.status}`);
+
+    const data = await response.json();
+    const recordings = Array.isArray(data.recordings) ? data.recordings : [];
+    const candidate = recordings
+        .map(item => ({ item, score: Number(item.score) || 0 }))
+        .sort((a, b) => b.score - a.score)
+        .find(entry => entry.score >= (artist ? 75 : 90));
+
+    if (!candidate) return null;
+    const recording = candidate.item;
+    const release = (recording.releases || []).find(item => item.title) || {};
+    const tags = [...(recording.tags || [])].sort((a, b) => (b.count || 0) - (a.count || 0));
+    const date = recording["first-release-date"] || release.date || "";
+    const year = date.match(/\b(19|20)\d{2}\b/);
+
+    return {
+        title: recording.title || title,
+        artist: recording["artist-credit"]?.map(item => item.name || item.artist?.name).filter(Boolean).join(", ") || artist,
+        album: release.title || "",
+        genre: tags[0]?.name || "",
+        year: year ? year[0] : "",
+        score: candidate.score
+    };
+}
+
+async function prepareTrackMetadata(file) {
+    const token = ++metadataLookupToken;
     const parsed = parseAudioFileName(file.name);
-    const selectedName = document.querySelector('#selected-audio-name');
-    const selectedMeta = document.querySelector('#selected-audio-meta');
-    const assistStatus = document.querySelector('#metadata-assist-status');
+    const selectedName = document.querySelector("#selected-audio-name");
+    const selectedMeta = document.querySelector("#selected-audio-meta");
+    const assistStatus = document.querySelector("#metadata-assist-status");
+    const lookupButton = document.querySelector("#metadata-lookup-button");
 
     if (selectedName) selectedName.textContent = file.name;
-    if (selectedMeta) selectedMeta.textContent = formatAudioFileSize(file.size) + ' · ' + (file.type || 'аудиофайл');
+    if (selectedMeta) selectedMeta.textContent = formatAudioFileSize(file.size) + " · " + (file.type || "аудиофайл");
 
-    // Заполняем только пустые поля: ручные значения пользователя не затираются.
-    if (!trackFields.title.value.trim()) trackFields.title.value = parsed.title;
-    if (parsed.matched && !trackFields.artist.value.trim()) trackFields.artist.value = parsed.artist;
+    Object.values(trackFields).forEach(field => { field.value = ""; });
+    trackFields.title.value = parsed.title;
+    trackFields.artist.value = parsed.artist;
 
     if (assistStatus) {
         assistStatus.textContent = parsed.matched
-            ? 'Распознали исполнителя и название по шаблону имени файла. Проверь результат перед сохранением.'
-            : 'Нашли название в имени файла. Исполнителя нужно указать вручную — в имени файла он не распознан.';
+            ? "Название и исполнитель извлечены из имени файла. Ищем подтверждение и альбомные данные онлайн…"
+            : "Название извлечено из имени файла. Пробуем найти исполнителя и остальные данные в музыкальном каталоге…";
+    }
+    if (lookupButton) lookupButton.disabled = true;
+
+    try {
+        const metadata = await lookupTrackMetadata(parsed);
+        if (token !== metadataLookupToken) return;
+        if (metadata) {
+            if (!trackFields.title.value.trim()) trackFields.title.value = metadata.title;
+            if (!trackFields.artist.value.trim()) trackFields.artist.value = metadata.artist;
+            if (!trackFields.album.value.trim()) trackFields.album.value = metadata.album;
+            if (!trackFields.genre.value.trim()) trackFields.genre.value = metadata.genre;
+            if (!trackFields.year.value.trim()) trackFields.year.value = metadata.year;
+            if (assistStatus) assistStatus.textContent =
+                `Найдена запись в MusicBrainz (совпадение ${metadata.score}%). Проверь данные перед сохранением.`;
+        } else if (assistStatus) {
+            assistStatus.textContent = parsed.matched
+                ? "Шаблон имени распознан. Точного совпадения в музыкальном каталоге не найдено — данные можно поправить вручную."
+                : "Онлайн-совпадение не найдено. Заполни исполнителя и проверь название вручную.";
+        }
+    } catch (error) {
+        console.warn("Автопоиск музыкальных метаданных недоступен:", error);
+        if (token === metadataLookupToken && assistStatus) {
+            assistStatus.textContent = "Онлайн-каталог временно недоступен. Название и исполнитель взяты из имени файла; остальные поля можно заполнить вручную.";
+        }
+    } finally {
+        if (token === metadataLookupToken && lookupButton) lookupButton.disabled = false;
     }
 }
 
+const metadataLookupButton = document.querySelector("#metadata-lookup-button");
+if (metadataLookupButton) metadataLookupButton.addEventListener("click", async () => {
+    const file = trackFileInput.files?.[0];
+    if (file) await prepareTrackMetadata(file);
+});
+
 trackFileInput.addEventListener(
     "change",
-    function() {
+    async function() {
         const file = trackFileInput.files[0];
         if (!file) return;
-
-        // Новая выбранная композиция начинает заполнение с чистых полей.
-        Object.values(trackFields).forEach(function(field) { field.value = ""; });
-        prepareTrackMetadata(file);
-
         addTrackForm.classList.add("active");
         document.body.classList.add("track-form-open");
+        await prepareTrackMetadata(file);
         trackFields.title.focus();
     }
 );
@@ -2697,6 +2439,7 @@ if (cancelTrackButtonSecondary) cancelTrackButtonSecondary.addEventListener("cli
 
 function cancelAddingTrack() {
 
+    metadataLookupToken++;
     trackFileInput.value =
         "";
 
@@ -2857,9 +2600,7 @@ saveTrackButton.addEventListener(
                     trackFields.genre.value,
 
                 year:
-                    Number(
-                        trackFields.year.value
-                    ),
+                    trackFields.year.value.trim() ? Number(trackFields.year.value) : "",
 
                 duration:
                     formatDuration(
@@ -2939,6 +2680,7 @@ saveTrackButton.addEventListener(
 
 
                     loadTracks();
+                    loadArtists();
                 };
 
 
