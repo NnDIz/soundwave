@@ -2503,3 +2503,10 @@ input[type="range"] {
     .metadata-assist { align-items:flex-start; flex-wrap:wrap; }
     .metadata-assist button { margin-left:38px; }
 }
+
+/* Fix label cascade from the legacy artist bubble styles. */
+.artist-node .artist-node-label {
+    position:static!important; top:auto!important; left:auto!important; transform:none!important;
+    display:block; width:100%; margin:0!important; white-space:nowrap!important;
+    overflow:hidden; text-overflow:ellipsis; opacity:1!important; text-align:center;
+}
