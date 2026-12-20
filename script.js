@@ -1017,10 +1017,16 @@ function playTrack(
     // PAUSE
     // ==========================================
 
-    audio.addEventListener(
-        "pause",
-        updatePlayerButton
-    );
+    audio.addEventListener("pause", function() {
+        // События от предыдущего Audio не должны менять состояние нового трека.
+        if (currentAudio === audio) updatePlayerButton();
+    });
+
+    audio.addEventListener("error", function() {
+        if (currentAudio !== audio) return;
+        console.error("SoundWave: ошибка декодирования или загрузки аудио:", audio.error);
+        updatePlayerButton();
+    });
 
 
     // ==========================================
@@ -1168,307 +1174,56 @@ playerPlay.addEventListener("click", togglePlayback);
 // ПЕРЕКЛЮЧЕНИЕ ТРЕКОВ
 // ==================================================
 
-function switchTrack(
-    direction
-) {
+function switchTrack(direction) {
+    // Переключение работает только по уже загруженному снимку библиотеки.
+    // Никаких IndexedDB callbacks между нажатием и audio.play(): Safari
+    // может потерять user activation после асинхронной операции.
+    const tracks = libraryTracksCache.filter(track => track && track.audio);
+    if (!currentTrack || tracks.length < 2) return;
 
-    if (!currentTrack) {
+    const currentIndex = tracks.findIndex(track => track.id === currentTrack.id);
+    if (currentIndex < 0) {
+        console.warn("SoundWave: текущий трек отсутствует в кеше библиотеки.");
         return;
     }
 
-
-    const transaction =
-        db.transaction(
-            "tracks",
-            "readonly"
-        );
-
-
-    const store =
-        transaction.objectStore(
-            "tracks"
-        );
-
-
-    store.getAll().onsuccess =
-        function(event) {
-
-            const tracks =
-                event.target.result;
-
-
-            if (!tracks.length) {
-                return;
-            }
-
-
-            // ==========================================
-            // SHUFFLE
-            // ==========================================
-
-            if (isShuffle) {
-
-                // ==================================
-                // НАЗАД
-                // ==================================
-
-                if (
-                    direction === -1
-                ) {
-
-                    if (
-                        shuffleHistoryIndex > 0
-                    ) {
-
-                        shuffleHistoryIndex--;
-
-
-                        const previousTrackId =
-                            shuffleHistory[
-                                shuffleHistoryIndex
-                            ];
-
-
-                        const previousTrack =
-                            tracks.find(
-                                function(track) {
-
-                                    return (
-                                        track.id ===
-                                        previousTrackId
-                                    );
-                                }
-                            );
-
-
-                        if (previousTrack) {
-
-                            playTrack(
-                                previousTrack,
-                                false
-                            );
-                        }
-                    }
-
-
-                    return;
-                }
-
-
-                // ==================================
-                // ВПЕРЁД ПО ИСТОРИИ
-                // ==================================
-
-                if (
-                    direction === 1 &&
-                    shuffleHistoryIndex <
-                    shuffleHistory.length - 1
-                ) {
-
-                    shuffleHistoryIndex++;
-
-
-                    const nextTrackId =
-                        shuffleHistory[
-                            shuffleHistoryIndex
-                        ];
-
-
-                    const nextTrack =
-                        tracks.find(
-                            function(track) {
-
-                                return (
-                                    track.id ===
-                                    nextTrackId
-                                );
-                            }
-                        );
-
-
-                    if (nextTrack) {
-
-                        playTrack(
-                            nextTrack,
-                            false
-                        );
-                    }
-
-
-                    return;
-                }
-
-
-                // ==================================
-                // ЕСЛИ ИСТОРИЯ ПУСТА
-                // ==================================
-
-                if (
-                    shuffleHistory.length === 0
-                ) {
-
-                    shuffleHistory.push(
-                        currentTrack.id
-                    );
-
-
-                    shuffleHistoryIndex =
-                        0;
-                }
-
-
-                // ==================================
-                // НЕИГРАВШИЕ ТРЕКИ
-                // ==================================
-
-                let availableTracks =
-                    tracks.filter(
-                        function(track) {
-
-                            return (
-                                !shuffleHistory.includes(
-                                    track.id
-                                )
-                            );
-                        }
-                    );
-
-
-                // ==================================
-                // НОВЫЙ ЦИКЛ
-                // ==================================
-
-                if (
-                    availableTracks.length === 0
-                ) {
-
-                    shuffleHistory = [
-                        currentTrack.id
-                    ];
-
-
-                    shuffleHistoryIndex =
-                        0;
-
-
-                    availableTracks =
-                        tracks.filter(
-                            function(track) {
-
-                                return (
-                                    track.id !==
-                                    currentTrack.id
-                                );
-                            }
-                        );
-                }
-
-
-                // ==================================
-                // ТОЛЬКО ОДИН ТРЕК
-                // ==================================
-
-                if (
-                    availableTracks.length === 0
-                ) {
-
-                    return;
-                }
-
-
-                // ==================================
-                // СЛУЧАЙНЫЙ ТРЕК
-                // ==================================
-
-                const randomIndex =
-                    Math.floor(
-                        Math.random() *
-                        availableTracks.length
-                    );
-
-
-                const randomTrack =
-                    availableTracks[
-                        randomIndex
-                    ];
-
-
-                playTrack(
-                    randomTrack,
-                    true
-                );
-
-
-                return;
-            }
-
-
-            // ==========================================
-            // ОБЫЧНЫЙ РЕЖИМ
-            // ==========================================
-
-            const currentIndex =
-                tracks.findIndex(
-                    function(track) {
-
-                        return (
-                            track.id ===
-                            currentTrack.id
-                        );
-                    }
-                );
-
-
-            if (
-                currentIndex === -1
-            ) {
-                return;
-            }
-
-
-            let nextIndex =
-                currentIndex +
-                direction;
-
-
-            // Последний → первый
-
-            if (
-                nextIndex >=
-                tracks.length
-            ) {
-
-                nextIndex =
-                    0;
-            }
-
-
-            // Первый → последний
-
-            if (
-                nextIndex < 0
-            ) {
-
-                nextIndex =
-                    tracks.length - 1;
-            }
-
-
-            const nextTrack =
-                tracks[
-                    nextIndex
-                ];
-
-
-            if (nextTrack) {
-
-                playTrack(
-                    nextTrack
-                );
-            }
-        };
+    if (isShuffle) {
+        if (shuffleHistory.length === 0) {
+            shuffleHistory = [currentTrack.id];
+            shuffleHistoryIndex = 0;
+        }
+
+        if (direction < 0 && shuffleHistoryIndex > 0) {
+            shuffleHistoryIndex--;
+            const previous = tracks.find(track => track.id === shuffleHistory[shuffleHistoryIndex]);
+            if (previous) playTrack(previous, false);
+            return;
+        }
+
+        if (direction > 0 && shuffleHistoryIndex < shuffleHistory.length - 1) {
+            shuffleHistoryIndex++;
+            const nextFromHistory = tracks.find(track => track.id === shuffleHistory[shuffleHistoryIndex]);
+            if (nextFromHistory) playTrack(nextFromHistory, false);
+            return;
+        }
+
+        let available = tracks.filter(track => !shuffleHistory.includes(track.id));
+        if (!available.length) {
+            shuffleHistory = [currentTrack.id];
+            shuffleHistoryIndex = 0;
+            available = tracks.filter(track => track.id !== currentTrack.id);
+        }
+        if (!available.length) return;
+
+        const next = available[Math.floor(Math.random() * available.length)];
+        playTrack(next, true);
+        return;
+    }
+
+    const nextIndex = (currentIndex + direction + tracks.length) % tracks.length;
+    const nextTrack = tracks[nextIndex];
+    if (nextTrack) playTrack(nextTrack);
 }
-
 
 // ==================================================
 // ПРЕДЫДУЩИЙ ТРЕК
@@ -2294,6 +2049,13 @@ function openTrackCard(track) {
             }
 
             if (!savedTrack) throw new Error("База не вернула сохранённую запись.");
+
+            // Синхронизируем единый снимок библиотеки сразу после подтверждённой записи.
+            libraryTracksCache = libraryTracksCache.map(item =>
+                item.id === savedTrack.id ? savedTrack : item
+            );
+            track = savedTrack;
+
             if (currentTrack?.id === savedTrack.id) {
                 // Не трогаем работающий HTMLAudioElement при обновлении только обложки/текста.
                 currentTrack = savedTrack;
