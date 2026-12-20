@@ -2328,16 +2328,58 @@ async function lookupTrackMetadata(parsed) {
     const artist = String(parsed.artist || "").trim();
     if (!title) return null;
 
+    const normalize = value => String(value || "")
+        .normalize("NFKC").toLocaleLowerCase("ru")
+        .replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+
+    // Источник №1: iTunes Search API — обычно быстро возвращает альбом, жанр и год.
+    const term = [artist, title].filter(Boolean).join(" ");
+    try {
+        const url = "https://itunes.apple.com/search?media=music&entity=song&limit=10&term=" + encodeURIComponent(term);
+        const response = await fetch(url, { signal: AbortSignal.timeout(8000) });
+        if (!response.ok) throw new Error("iTunes HTTP " + response.status);
+        const data = await response.json();
+        const wantedTitle = normalize(title);
+        const wantedArtist = normalize(artist);
+        const ranked = (data.results || []).map(item => {
+            const foundTitle = normalize(item.trackName);
+            const foundArtist = normalize(item.artistName);
+            let score = 0;
+            if (foundTitle === wantedTitle) score += 65;
+            else if (foundTitle.includes(wantedTitle) || wantedTitle.includes(foundTitle)) score += 40;
+            if (wantedArtist && foundArtist === wantedArtist) score += 35;
+            else if (wantedArtist && (foundArtist.includes(wantedArtist) || wantedArtist.includes(foundArtist))) score += 25;
+            return { item, score };
+        }).sort((a, b) => b.score - a.score);
+
+        const best = ranked.find(entry => entry.score >= (artist ? 65 : 60));
+        if (best) {
+            const item = best.item;
+            const year = String(item.releaseDate || "").match(/\b(19|20)\d{2}\b/);
+            return {
+                title: item.trackName || title,
+                artist: item.artistName || artist,
+                album: item.collectionName || "",
+                genre: item.primaryGenreName || "",
+                year: year ? year[0] : "",
+                score: best.score,
+                source: "Apple Music catalog"
+            };
+        }
+    } catch (error) {
+        console.warn("Поиск в iTunes недоступен, пробуем резервный каталог:", error);
+    }
+
+    // Источник №2: MusicBrainz — резервный вариант, если iTunes не нашёл уверенного совпадения.
     const terms = artist
         ? `recording:"${title.replace(/["\\]/g, " ")}" AND artist:"${artist.replace(/["\\]/g, " ")}"`
         : `recording:"${title.replace(/["\\]/g, " ")}"`;
     const url = "https://musicbrainz.org/ws/2/recording/?fmt=json&limit=5&query=" + encodeURIComponent(terms);
-
     const response = await fetch(url, {
         headers: { Accept: "application/json" },
         signal: AbortSignal.timeout(9000)
     });
-    if (!response.ok) throw new Error(`MusicBrainz: HTTP ${response.status}`);
+    if (!response.ok) throw new Error(`Музыкальные каталоги недоступны (HTTP ${response.status}).`);
 
     const data = await response.json();
     const recordings = Array.isArray(data.recordings) ? data.recordings : [];
@@ -2355,11 +2397,12 @@ async function lookupTrackMetadata(parsed) {
 
     return {
         title: recording.title || title,
-        artist: recording["artist-credit"]?.map(item => item.name || item.artist?.name).filter(Boolean).join(", ") || artist,
+        artist: recording["artist-credit"]?.map(item => (item.name || item.artist?.name || "") + (item.joinphrase || "")).join("").trim() || artist,
         album: release.title || "",
         genre: tags[0]?.name || "",
         year: year ? year[0] : "",
-        score: candidate.score
+        score: candidate.score,
+        source: "MusicBrainz"
     };
 }
 
@@ -2395,7 +2438,7 @@ async function prepareTrackMetadata(file) {
             if (!trackFields.genre.value.trim()) trackFields.genre.value = metadata.genre;
             if (!trackFields.year.value.trim()) trackFields.year.value = metadata.year;
             if (assistStatus) assistStatus.textContent =
-                `Найдена запись в MusicBrainz (совпадение ${metadata.score}%). Проверь данные перед сохранением.`;
+                `Найдена запись в ${metadata.source} (оценка совпадения ${metadata.score}). Проверь данные перед сохранением.`;
         } else if (assistStatus) {
             assistStatus.textContent = parsed.matched
                 ? "Шаблон имени распознан. Точного совпадения в музыкальном каталоге не найдено — данные можно поправить вручную."
