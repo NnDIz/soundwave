@@ -2635,7 +2635,7 @@ function cleanAudioFilePart(value) {
 
 function parseAudioFileName(fileName) {
     const base = String(fileName || '').replace(/\.[a-z0-9]{1,8}$/i, '').trim();
-    const separators = /\s+(?:-|–|—|_\|)\s+/;
+    const separators = /(?:\s+[-–—]\s+|_+)/;
     const parts = base.split(separators).map(cleanAudioFilePart).filter(Boolean);
     if (parts.length >= 2) {
         return { artist: parts[0], title: parts.slice(1).join(' — '), matched: true };
