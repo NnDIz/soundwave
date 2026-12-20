@@ -171,6 +171,7 @@ let currentTrack = null;
 // Последний снимок библиотеки в памяти. Нужен, чтобы Play не зависел
 // от асинхронного чтения IndexedDB в момент нажатия (особенно iOS Safari).
 let libraryTracksCache = [];
+let tracksLoadGeneration = 0;
 
 let currentAudioUrl = null;
 
@@ -546,6 +547,8 @@ function updateActiveTrack(track) {
 // ==================================================
 
 function loadTracks() {
+    // Не позволяем старому асинхронному getAll перезаписать более свежий кеш.
+    const loadGeneration = ++tracksLoadGeneration;
 
     const store =
         db
@@ -560,6 +563,8 @@ function loadTracks() {
 
     store.getAll().onsuccess =
         function(event) {
+
+            if (loadGeneration !== tracksLoadGeneration) return;
 
             const savedTracks =
                 event.target.result;
@@ -2000,6 +2005,19 @@ function openTrackCard(track) {
                             return;
                         }
 
+                        // Обложка и метаданные не должны повреждать аудиоблоб.
+                        // Для записи без аудио останавливаем сохранение, а не создаём
+                        // внешне успешную, но невоспроизводимую запись.
+                        const originalAudio = existing.audio;
+                        const validOriginalAudio =
+                            (originalAudio instanceof Blob && originalAudio.size > 0) ||
+                            (typeof originalAudio === "string" && originalAudio.trim().length > 0);
+                        if (!validOriginalAudio) {
+                            operationError = new Error("В исходной записи отсутствует корректный аудиофайл. Сохранение отменено, чтобы не повредить трек.");
+                            try { transaction.abort(); } catch (_) {}
+                            return;
+                        }
+
                         updatedRecord = {
                             ...existing,
                             title,
@@ -2050,11 +2068,27 @@ function openTrackCard(track) {
 
             if (!savedTrack) throw new Error("База не вернула сохранённую запись.");
 
-            // Синхронизируем единый снимок библиотеки сразу после подтверждённой записи.
+            // Для обычного изменения обложки дополнительно проверяем, что аудиоблоб
+            // пережил запись и повторное чтение без изменения размера и MIME-типа.
+            const savedAudio = savedTrack.audio;
+            const verifiedAudio = verifiedTrack.audio;
+            if (savedAudio instanceof Blob) {
+                if (!(verifiedAudio instanceof Blob) ||
+                    verifiedAudio.size !== savedAudio.size ||
+                    verifiedAudio.type !== savedAudio.type ||
+                    verifiedAudio.size === 0) {
+                    throw new Error("Проверка аудиофайла после сохранения не пройдена. Трек не будет обновлён в кеше.");
+                }
+            } else if (typeof savedAudio === "string" && verifiedAudio !== savedAudio) {
+                throw new Error("Проверка аудиофайла после сохранения не пройдена.");
+            }
+
+            // В кеш кладём именно повторно прочитанную из IndexedDB запись,
+            // а не промежуточный объект до проверки.
             libraryTracksCache = libraryTracksCache.map(item =>
-                item.id === savedTrack.id ? savedTrack : item
+                item.id === verifiedTrack.id ? verifiedTrack : item
             );
-            track = savedTrack;
+            track = verifiedTrack;
 
             if (currentTrack?.id === savedTrack.id) {
                 // Не трогаем работающий HTMLAudioElement при обновлении только обложки/текста.
