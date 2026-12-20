@@ -2034,6 +2034,8 @@ function openArtist(artist) {
     artistModal.classList.add("active");
 }
 
+window.addEventListener("resize", () => renderArtists());
+
 if (artistModalClose) artistModalClose.addEventListener("click", () => artistModal.classList.remove("active"));
 if (artistModal) artistModal.addEventListener("click", event => {
     if (event.target === artistModal) artistModal.classList.remove("active");
@@ -2406,7 +2408,7 @@ async function lookupTrackMetadata(parsed) {
     };
 }
 
-async function prepareTrackMetadata(file) {
+async function prepareTrackMetadata(file, resetFields = true) {
     const token = ++metadataLookupToken;
     const parsed = parseAudioFileName(file.name);
     const selectedName = document.querySelector("#selected-audio-name");
@@ -2417,9 +2419,11 @@ async function prepareTrackMetadata(file) {
     if (selectedName) selectedName.textContent = file.name;
     if (selectedMeta) selectedMeta.textContent = formatAudioFileSize(file.size) + " · " + (file.type || "аудиофайл");
 
-    Object.values(trackFields).forEach(field => { field.value = ""; });
-    trackFields.title.value = parsed.title;
-    trackFields.artist.value = parsed.artist;
+    if (resetFields) {
+        Object.values(trackFields).forEach(field => { field.value = ""; });
+    }
+    if (!trackFields.title.value.trim()) trackFields.title.value = parsed.title;
+    if (!trackFields.artist.value.trim() && parsed.artist) trackFields.artist.value = parsed.artist;
 
     if (assistStatus) {
         assistStatus.textContent = parsed.matched
@@ -2457,7 +2461,7 @@ async function prepareTrackMetadata(file) {
 const metadataLookupButton = document.querySelector("#metadata-lookup-button");
 if (metadataLookupButton) metadataLookupButton.addEventListener("click", async () => {
     const file = trackFileInput.files?.[0];
-    if (file) await prepareTrackMetadata(file);
+    if (file) await prepareTrackMetadata(file, false);
 });
 
 trackFileInput.addEventListener(
