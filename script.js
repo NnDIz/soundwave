@@ -77,7 +77,10 @@ function openSoundWaveDatabase() {
             };
 
             connection.onclose = () => {
-                if (db === connection) db = null;
+                if (db === connection) {
+                    db = null;
+                    dbReadyPromise = null;
+                }
             };
 
             resolve(connection);
@@ -94,6 +97,40 @@ function getSoundWaveDatabase() {
         });
     }
     return dbReadyPromise;
+}
+
+function runSoundWaveWrite(storeName, queueOperation, context = "сохранение данных") {
+    return getSoundWaveDatabase().then(database => new Promise((resolve, reject) => {
+        let transaction;
+        let request = null;
+        let operationError = null;
+
+        try {
+            transaction = database.transaction(storeName, "readwrite");
+            const store = transaction.objectStore(storeName);
+
+            transaction.oncomplete = () => resolve(request ? request.result : undefined);
+            transaction.onerror = event => {
+                operationError = operationError || event.target?.error || transaction.error;
+            };
+            transaction.onabort = () => reject(
+                getIndexedDBError(
+                    operationError || transaction.error,
+                    `Браузер прервал операцию: ${context}.`
+                )
+            );
+
+            request = queueOperation(store);
+            if (request) {
+                request.onerror = () => {
+                    operationError = request.error || new Error(`IndexedDB отклонила операцию: ${context}.`);
+                };
+            }
+        } catch (error) {
+            try { transaction?.abort(); } catch (_) {}
+            reject(getIndexedDBError(error, `Не удалось выполнить операцию: ${context}.`));
+        }
+    }));
 }
 
 function getDatabaseErrorMessage(error, context = "операции") {
@@ -289,25 +326,13 @@ const searchResults =
 // СОХРАНЕНИЕ НАСТРОЕК
 // ==================================================
 
-function saveSetting(
-    key,
-    value
-) {
-
-    const transaction =
-        db.transaction(
-            "settings",
-            "readwrite"
-        );
-
-    const store =
-        transaction.objectStore(
-            "settings"
-        );
-
-    store.put({
-        key: key,
-        value: value
+function saveSetting(key, value) {
+    return runSoundWaveWrite(
+        "settings",
+        store => store.put({ key, value }),
+        `сохранение настройки «${key}»`
+    ).catch(error => {
+        console.error("SoundWave: не удалось сохранить настройку:", error);
     });
 }
 
@@ -2307,12 +2332,11 @@ function openTrackCard(track) {
     card.querySelector(".track-editor-delete").addEventListener("click",async()=>{
         if(!confirm("Удалить «"+(track.title||"этот трек")+"» из библиотеки? Это действие нельзя отменить."))return;
         try{
-            await new Promise((resolve,reject)=>{
-                const tx=db.transaction("tracks","readwrite");
-                tx.objectStore("tracks").delete(track.id);
-                tx.oncomplete=resolve; tx.onerror=()=>reject(tx.error||new Error("Ошибка удаления."));
-                tx.onabort=()=>reject(tx.error||new Error("Удаление отменено."));
-            });
+            await runSoundWaveWrite(
+                "tracks",
+                store => store.delete(track.id),
+                "удаление трека"
+            );
             if(currentTrack?.id===track.id){
                 currentAudio?.pause(); currentAudio=null; currentTrack=null;
                 if(currentAudioUrl)URL.revokeObjectURL(currentAudioUrl); currentAudioUrl=null;
