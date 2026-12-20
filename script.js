@@ -2620,33 +2620,68 @@ addTrackButton.addEventListener(
 // ВЫБРАН MP3
 // ==================================================
 
+function cleanAudioFilePart(value) {
+    return String(value || '')
+        .replace(/\.[a-z0-9]{1,8}$/i, '')
+        .replace(/^\s*\d{1,3}\s*[.\-_)]\s*/, '')
+        .replace(/^\s*\[\d+\]\s*/, '')
+        .replace(/\s*\[(?:official|audio|video|lyrics?|hq|hd|320\s?kbps|\d{4})\]\s*/gi, ' ')
+        .replace(/\s*\((?:official|audio|video|lyrics?|hq|hd|\d{4})\)\s*/gi, ' ')
+        .replace(/[_]+/g, ' ')
+        .replace(/\s{2,}/g, ' ')
+        .replace(/^[\s.-]+|[\s.-]+$/g, '')
+        .trim();
+}
+
+function parseAudioFileName(fileName) {
+    const base = String(fileName || '').replace(/\.[a-z0-9]{1,8}$/i, '').trim();
+    const separators = /\s+(?:-|–|—|_\|)\s+/;
+    const parts = base.split(separators).map(cleanAudioFilePart).filter(Boolean);
+    if (parts.length >= 2) {
+        return { artist: parts[0], title: parts.slice(1).join(' — '), matched: true };
+    }
+    return { artist: '', title: cleanAudioFilePart(base), matched: false };
+}
+
+function formatAudioFileSize(bytes) {
+    if (!Number.isFinite(bytes) || bytes <= 0) return 'Размер неизвестен';
+    if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(0) + ' КБ';
+    return (bytes / (1024 * 1024)).toFixed(1) + ' МБ';
+}
+
+function prepareTrackMetadata(file) {
+    const parsed = parseAudioFileName(file.name);
+    const selectedName = document.querySelector('#selected-audio-name');
+    const selectedMeta = document.querySelector('#selected-audio-meta');
+    const assistStatus = document.querySelector('#metadata-assist-status');
+
+    if (selectedName) selectedName.textContent = file.name;
+    if (selectedMeta) selectedMeta.textContent = formatAudioFileSize(file.size) + ' · ' + (file.type || 'аудиофайл');
+
+    // Заполняем только пустые поля: ручные значения пользователя не затираются.
+    if (!trackFields.title.value.trim()) trackFields.title.value = parsed.title;
+    if (parsed.matched && !trackFields.artist.value.trim()) trackFields.artist.value = parsed.artist;
+
+    if (assistStatus) {
+        assistStatus.textContent = parsed.matched
+            ? 'Распознали исполнителя и название по шаблону имени файла. Проверь результат перед сохранением.'
+            : 'Нашли название в имени файла. Исполнителя нужно указать вручную — в имени файла он не распознан.';
+    }
+}
+
 trackFileInput.addEventListener(
     "change",
     function() {
+        const file = trackFileInput.files[0];
+        if (!file) return;
 
-        const file =
-            trackFileInput.files[0];
+        // Новая выбранная композиция начинает заполнение с чистых полей.
+        Object.values(trackFields).forEach(function(field) { field.value = ""; });
+        prepareTrackMetadata(file);
 
-
-        if (!file) {
-            return;
-        }
-
-
-        addTrackForm.classList.add(
-            "active"
-        );
-
-
-        document.body.classList.add(
-            "track-form-open"
-        );
-
-
-        console.log(
-            "Выбран файл:",
-            file.name
-        );
+        addTrackForm.classList.add("active");
+        document.body.classList.add("track-form-open");
+        trackFields.title.focus();
     }
 );
 
@@ -2655,13 +2690,9 @@ trackFileInput.addEventListener(
 // ОТМЕНА ДОБАВЛЕНИЯ
 // ==================================================
 
-cancelTrackButton.addEventListener(
-    "click",
-    function() {
-
-        cancelAddingTrack();
-    }
-);
+cancelTrackButton.addEventListener("click", cancelAddingTrack);
+const cancelTrackButtonSecondary = document.querySelector("#cancel-track-button-secondary");
+if (cancelTrackButtonSecondary) cancelTrackButtonSecondary.addEventListener("click", cancelAddingTrack);
 
 
 function cancelAddingTrack() {
