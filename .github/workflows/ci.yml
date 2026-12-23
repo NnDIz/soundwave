@@ -20,4 +20,8 @@ jobs:
         with:
           node-version: 22
       - name: Check application JavaScript syntax
-        run: node --check script.js
+        run: |
+          node --check security.js
+          node --check script.js
+      - name: Run security helper tests
+        run: node --test tests/*.test.cjs
