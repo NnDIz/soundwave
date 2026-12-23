@@ -502,8 +502,7 @@ function updateActiveTrack(track) {
 
 
     activeTrackCover.src =
-        track.cover ||
-        "empty-photo-artist.png";
+        safeTrackImage(track.cover);
 
 
     activeTrackTitle.textContent =
@@ -687,11 +686,11 @@ function loadTracks() {
 
 
                 card.innerHTML = `
-                    <div class="my-music-cover"><img src="${track.cover || "empty-photo-artist.png"}" alt="Обложка трека"></div>
+                    <div class="my-music-cover"><img src="${escapeTrackText(safeTrackImage(track.cover))}" alt="Обложка трека"></div>
                     <div class="my-music-info">
                         <h3>${escapeTrackText(track.title || "Без названия")}</h3>
                         <p>${escapeTrackText(track.artist || "Неизвестный исполнитель")}</p>
-                        <span>${track.duration || "Неизвестно"}</span>
+                        <span>${escapeTrackText(track.duration || "Неизвестно")}</span>
                     </div>
                 `;
                 attachTrackCardInteractions(card, track);
@@ -1817,11 +1816,7 @@ document.addEventListener("keydown", event => {
 
 let trackCardClickTimer = null;
 
-function escapeTrackText(value) {
-    return String(value ?? "").replace(/[&<>"']/g, character => ({
-        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
-    }[character]));
-}
+const { escapeTrackText, safeTrackImage } = window.SoundWaveSecurity;
 
 function attachTrackCardInteractions(card, track) {
     card.classList.add("track-card-interactive");
@@ -1893,7 +1888,7 @@ function openTrackCard(track) {
       <div class="track-full-card-content track-editor-content">
         <button class="track-full-card-close" type="button" aria-label="Закрыть">×</button>
         <div class="track-editor-cover-column">
-          <img class="track-full-card-cover" src="${track.cover || "empty-photo-artist.png"}" alt="Обложка трека">
+          <img class="track-full-card-cover" src="${escapeTrackText(safeTrackImage(track.cover))}" alt="Обложка трека">
           <label class="track-editor-upload-cover">Изменить обложку<input class="track-editor-cover-input" type="file" accept="image/*" hidden></label>
           <button class="track-editor-reset-cover" type="button">Убрать обложку</button>
         </div>
@@ -1923,7 +1918,7 @@ function openTrackCard(track) {
     const close=()=>card.remove();
     const status=card.querySelector(".track-editor-status");
     const cover=card.querySelector(".track-full-card-cover");
-    let editedCover=track.cover || "empty-photo-artist.png";
+    let editedCover=safeTrackImage(track.cover);
     let replacementAudio=null;
     card.querySelector(".track-full-card-close").addEventListener("click",close);
     card.addEventListener("click",event=>{if(event.target===card)close();});
@@ -2985,14 +2980,14 @@ function renderHomeTracks(
             card.innerHTML = `
                 <div class="track-cover">
                     <img
-                        src="${track.cover || "empty-photo-artist.png"}"
+                        src="${escapeTrackText(safeTrackImage(track.cover))}"
                         alt="Обложка трека"
                     >
                 </div>
 
                 <div class="track-info">
-                    <h3>${track.title}</h3>
-                    <p>${track.artist}</p>
+                    <h3>${escapeTrackText(track.title || "Без названия")}</h3>
+                    <p>${escapeTrackText(track.artist || "Неизвестный исполнитель")}</p>
                 </div>
             `;
 
@@ -3225,16 +3220,16 @@ function renderSearchResults(
 
             result.innerHTML = `
                 <img
-                    src="${track.cover || "empty-photo-artist.png"}"
+                    src="${escapeTrackText(safeTrackImage(track.cover))}"
                 >
 
                 <div class="search-result-info">
-                    <strong>${track.title}</strong>
-                    <span>${track.artist}</span>
+                    <strong>${escapeTrackText(track.title || "Без названия")}</strong>
+                    <span>${escapeTrackText(track.artist || "Неизвестный исполнитель")}</span>
                 </div>
 
                 <span class="search-result-duration">
-                    ${track.duration || "—"}
+                    ${escapeTrackText(track.duration || "—")}
                 </span>
             `;
 
