@@ -3231,7 +3231,7 @@ function renderSearchResults(
 
             result.innerHTML = `
                 <img
-                    src="${track.cover || "empty-photo-artist.png"}"
+                    src="${escapeTrackText(safeTrackImage(track.cover))}"
                 >
 
                 <div class="search-result-info">
