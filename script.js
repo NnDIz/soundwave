@@ -690,7 +690,7 @@ function loadTracks() {
                     <div class="my-music-info">
                         <h3>${escapeTrackText(track.title || "Без названия")}</h3>
                         <p>${escapeTrackText(track.artist || "Неизвестный исполнитель")}</p>
-                        <span>${track.duration || "Неизвестно"}</span>
+                        <span>${escapeTrackText(track.duration || "Неизвестно")}</span>
                     </div>
                 `;
                 attachTrackCardInteractions(card, track);
@@ -2991,7 +2991,7 @@ function renderHomeTracks(
             card.innerHTML = `
                 <div class="track-cover">
                     <img
-                        src="${track.cover || "empty-photo-artist.png"}"
+                        src="${escapeTrackText(safeTrackImage(track.cover))}"
                         alt="Обложка трека"
                     >
                 </div>
